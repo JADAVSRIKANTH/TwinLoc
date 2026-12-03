@@ -1,5 +1,7 @@
+
 import random
 import math
+import copy
 
 from algorithms.base_algorithm import BaseLocalizationAlgorithm
 from algorithms.localization_problem import LocalizationProblem
@@ -21,6 +23,7 @@ class MFO(BaseLocalizationAlgorithm):
         network_height,
         max_iterations=100,
         population_size=30,
+        measured_distances=None,
     ):
         super().__init__(
             sensor_nodes,
@@ -37,6 +40,7 @@ class MFO(BaseLocalizationAlgorithm):
             sensor_nodes,
             anchor_nodes,
             communication_range,
+            measured_distances,
         )
 
     def sort_flames(self, evaluated_population):
@@ -65,7 +69,14 @@ class MFO(BaseLocalizationAlgorithm):
 
         return max(1, flame_count)
 
-    def update_positions(self, population, flames, flame_count, a):
+    def update_positions(
+        self,
+        population,
+        flames,
+        flame_count,
+        a,
+        movement_metadata=None,
+    ):
         """
         Update moth positions using the spiral equation.
         """
@@ -75,9 +86,11 @@ class MFO(BaseLocalizationAlgorithm):
 
         for i, moth in enumerate(population):
 
-            flame = flames[min(i, flame_count - 1)]["position"]
+            flame_index = min(i, flame_count - 1)
+            flame = flames[flame_index]["position"]
 
             new_moth = {}
+            sensor_parameters = {}
 
             for sensor in self.sensor_nodes:
 
@@ -110,6 +123,22 @@ class MFO(BaseLocalizationAlgorithm):
                     "y": new_y,
                 }
 
+                # Record the actual random spiral parameter only when
+                # trace capture is requested. No additional random calls.
+                if movement_metadata is not None:
+                    sensor_parameters[str(sensor_id)] = t
+
+            if movement_metadata is not None:
+                movement_metadata.append({
+                    "moth_index": i,
+                    "flame_index": flame_index,
+                    # Preserve the exact candidate and flame used by this
+                    # update, before the population is re-ranked.
+                    "source_position": copy.deepcopy(moth),
+                    "flame_position": copy.deepcopy(flame),
+                    "spiral_parameters": sensor_parameters,
+                })
+
             new_population.append(new_moth)
 
         return new_population
@@ -121,9 +150,47 @@ class MFO(BaseLocalizationAlgorithm):
 
         return -1 - (iteration / self.max_iterations)
 
-    def run(self):
+    def create_snapshot(
+        self,
+        iteration,
+        phase,
+        operation,
+        population,
+        best_flame,
+        flame_count,
+        a,
+        convergence_curve,
+        details=None,
+    ):
         """
-        Execute the MFO algorithm.
+        Create a trace snapshot containing actual algorithm data.
+        """
+
+        return {
+            "iteration": iteration,
+            "phase": phase,
+            "operation": operation,
+            "population": copy.deepcopy(population),
+            "best_fitness": best_flame["fitness"],
+            "best_position": copy.deepcopy(
+                best_flame["position"]
+            ),
+            "population_size": self.population_size,
+            "flame_count": flame_count,
+            "a": a,
+            "convergence": list(convergence_curve),
+            "details": details or {},
+        }
+
+    def _execute(self, capture_trace=False):
+        """
+        Internal MFO execution.
+
+        capture_trace=False:
+            Executes the original algorithm without storing snapshots.
+
+        capture_trace=True:
+            Records actual MFO population states at each phase.
         """
 
         # Initialize population
@@ -136,8 +203,11 @@ class MFO(BaseLocalizationAlgorithm):
 
         best_flame = None
         convergence_curve = []
+        trace = []
 
         for iteration in range(self.max_iterations):
+
+            iteration_number = iteration + 1
 
             # Adaptive parameter
             a = self.calculate_a(iteration)
@@ -156,7 +226,7 @@ class MFO(BaseLocalizationAlgorithm):
                 best_flame is None or
                 flames[0]["fitness"] < best_flame["fitness"]
             ):
-                best_flame = flames[0]
+                best_flame = copy.deepcopy(flames[0])
 
             # Store convergence
             convergence_curve.append(flames[0]["fitness"])
@@ -164,24 +234,61 @@ class MFO(BaseLocalizationAlgorithm):
             # Calculate current flame count
             flame_count = self.calculate_flame_count(iteration)
 
-            # Update moth positions
-            population = self.update_positions(
+            # Record actual evaluated population
+            if capture_trace:
+                trace.append(
+                    self.create_snapshot(
+                        iteration=iteration_number,
+                        phase="evaluation",
+                        operation="Population Evaluation and Flame Ranking",
+                        population=evaluated_population,
+                        best_flame=best_flame,
+                        flame_count=flame_count,
+                        a=a,
+                        convergence_curve=convergence_curve,
+                        details={
+                            "evaluated_moths": len(evaluated_population),
+                            "best_iteration_fitness": flames[0]["fitness"],
+                            "flame_count": flame_count,
+                            "adaptive_parameter": a,
+                            "ranking": "Ascending fitness",
+                        },
+                    )
+                )
+
+            # Update moth positions using spiral equation
+            movement_metadata = [] if capture_trace else None
+
+            updated_population = self.update_positions(
                 population,
                 flames,
                 flame_count,
                 a,
+                movement_metadata=movement_metadata,
             )
 
             # Keep moths inside search space
-            population = Population.boundary_check(
-                population,
+            updated_population = Population.boundary_check(
+                updated_population,
                 self.network_width,
                 self.network_height,
             )
 
+            # Store each moth's actual post-boundary position against its
+            # original index. This remains correct even after fitness sorting
+            # and elitism reorder the evaluated population below.
+            if capture_trace:
+                for moth_metadata, updated_moth in zip(
+                    movement_metadata,
+                    updated_population,
+                ):
+                    moth_metadata["updated_position"] = copy.deepcopy(
+                        updated_moth
+                    )
+
             # Evaluate updated population
             evaluated_population = Population.evaluate(
-                population,
+                updated_population,
                 self.problem,
             )
 
@@ -191,8 +298,11 @@ class MFO(BaseLocalizationAlgorithm):
             )
 
             # Elitism
+            elitism_applied = False
+
             if best_flame["fitness"] < evaluated_population[-1]["fitness"]:
-                evaluated_population[-1] = best_flame
+                evaluated_population[-1] = copy.deepcopy(best_flame)
+                elitism_applied = True
 
             # Prepare population for next iteration
             population = [
@@ -200,7 +310,34 @@ class MFO(BaseLocalizationAlgorithm):
                 for moth in evaluated_population
             ]
 
-        return {
+            # Record actual updated population
+            if capture_trace:
+                trace.append(
+                    self.create_snapshot(
+                        iteration=iteration_number,
+                        phase="spiral_update",
+                        operation="Moth Spiral Position Update and Elitism",
+                        population=evaluated_population,
+                        best_flame=best_flame,
+                        flame_count=flame_count,
+                        a=a,
+                        convergence_curve=convergence_curve,
+                        details={
+                            "updated_moths": len(updated_population),
+                            "flame_count": flame_count,
+                            "adaptive_parameter": a,
+                            "spiral_constant_b": 1,
+                            "spiral_equation": (
+                                "D * exp(b*t) * cos(2*pi*t) + Flame"
+                            ),
+                            "boundary_check": True,
+                            "elitism_applied": elitism_applied,
+                            "moth_flame_assignments": movement_metadata,
+                        },
+                    )
+                )
+
+        result = {
             "algorithm": "MFO",
             "best_fitness": best_flame["fitness"],
             "best_position": best_flame["position"],
@@ -210,3 +347,25 @@ class MFO(BaseLocalizationAlgorithm):
             "convergence_curve": convergence_curve,
             "status": "success",
         }
+
+        if capture_trace:
+            return {
+                "result": result,
+                "trace": trace,
+            }
+
+        return result
+
+    def run(self):
+        """
+        Execute MFO using the original result format.
+        """
+
+        return self._execute(capture_trace=False)
+
+    def run_with_trace(self):
+        """
+        Execute MFO and return iteration-by-iteration snapshots.
+        """
+
+        return self._execute(capture_trace=True)

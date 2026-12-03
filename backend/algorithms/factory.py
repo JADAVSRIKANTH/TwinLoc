@@ -14,6 +14,7 @@ class AlgorithmFactory:
         network_width,
         network_height,
         max_iterations=100,
+        measured_distances=None,
     ):
 
         # Normalize algorithm name
@@ -32,6 +33,7 @@ class AlgorithmFactory:
                 network_width=network_width,
                 network_height=network_height,
                 max_iterations=max_iterations,
+                measured_distances=measured_distances,
             )
 
         elif algorithm_name == "ga":
@@ -42,6 +44,7 @@ class AlgorithmFactory:
                 network_width=network_width,
                 network_height=network_height,
                 max_iterations=max_iterations,
+                measured_distances=measured_distances,
             )
 
         elif algorithm_name == "hybrid_mfo_ga":
@@ -52,6 +55,7 @@ class AlgorithmFactory:
                 network_width=network_width,
                 network_height=network_height,
                 max_iterations=max_iterations,
+                measured_distances=measured_distances,
             )
 
         else:

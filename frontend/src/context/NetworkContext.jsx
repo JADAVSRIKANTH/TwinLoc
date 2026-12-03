@@ -1,3 +1,4 @@
+
 import { createContext, useContext, useEffect, useState } from "react";
 
 const NetworkContext = createContext();
@@ -6,7 +7,7 @@ export function NetworkProvider({ children }) {
 
     // ---------------- Network ----------------
 
-    const [network, setNetwork] = useState(() => {
+    const [network, setNetworkState] = useState(() => {
         const saved = localStorage.getItem("network");
         return saved ? JSON.parse(saved) : null;
     });
@@ -25,6 +26,28 @@ export function NetworkProvider({ children }) {
         return saved ? JSON.parse(saved) : [];
     });
 
+    // ---------------- Set New Network ----------------
+
+    const setNetwork = (newNetwork) => {
+
+        const updatedNetwork =
+            typeof newNetwork === "function"
+                ? newNetwork(network)
+                : newNetwork;
+
+        setNetworkState(updatedNetwork);
+
+        // Clear previous results when a new network is generated
+        if (updatedNetwork !== network) {
+
+            setSimulationResult(null);
+            setComparisonResults([]);
+
+            localStorage.removeItem("simulationResult");
+            localStorage.removeItem("comparisonResults");
+        }
+    };
+
     // ---------------- Save Network ----------------
 
     useEffect(() => {
@@ -34,6 +57,8 @@ export function NetworkProvider({ children }) {
                 "network",
                 JSON.stringify(network)
             );
+        } else {
+            localStorage.removeItem("network");
         }
 
     }, [network]);
@@ -47,6 +72,8 @@ export function NetworkProvider({ children }) {
                 "simulationResult",
                 JSON.stringify(simulationResult)
             );
+        } else {
+            localStorage.removeItem("simulationResult");
         }
 
     }, [simulationResult]);
@@ -55,10 +82,14 @@ export function NetworkProvider({ children }) {
 
     useEffect(() => {
 
-        localStorage.setItem(
-            "comparisonResults",
-            JSON.stringify(comparisonResults)
-        );
+        if (comparisonResults.length > 0) {
+            localStorage.setItem(
+                "comparisonResults",
+                JSON.stringify(comparisonResults)
+            );
+        } else {
+            localStorage.removeItem("comparisonResults");
+        }
 
     }, [comparisonResults]);
 
@@ -66,18 +97,18 @@ export function NetworkProvider({ children }) {
 
     const clearProjectData = () => {
 
-        setNetwork(null);
+        setNetworkState(null);
 
         setSimulationResult(null);
 
         setComparisonResults([]);
 
         localStorage.removeItem("network");
-
         localStorage.removeItem("simulationResult");
-
         localStorage.removeItem("comparisonResults");
     };
+
+    // ---------------- Context Provider ----------------
 
     return (
 
@@ -104,6 +135,8 @@ export function NetworkProvider({ children }) {
 
     );
 }
+
+// ---------------- Custom Hook ----------------
 
 export function useNetwork() {
     return useContext(NetworkContext);

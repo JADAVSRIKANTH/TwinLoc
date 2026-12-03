@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import Sidebar from "../../components/Sidebar/Sidebar";
 import NetworkVisualization from "../../components/NetworkVisualization/NetworkVisualization";
@@ -60,6 +60,42 @@ function Simulation() {
 
     const [simulationLogs, setSimulationLogs] =
         useState([]);
+
+    /* ===========================================================
+       Request / Network Change Protection
+    =========================================================== */
+
+    // Keep the latest network available to async callbacks.
+    const networkRef = useRef(network);
+    networkRef.current = network;
+
+    // Each run receives an ID. Older runs cannot update the page.
+    const simulationRequestIdRef = useRef(0);
+
+    // Avoid clearing a previously completed result on the initial mount.
+    const previousNetworkRef = useRef(network);
+
+    useEffect(() => {
+
+        if (previousNetworkRef.current === network) {
+            return;
+        }
+
+        previousNetworkRef.current = network;
+
+        // Invalidate any simulation still running for the previous WSN.
+        simulationRequestIdRef.current += 1;
+
+        setLoading(false);
+        setProgress(0);
+        setCurrentStep(0);
+        setCurrentIteration(0);
+        setSimulationLogs([]);
+
+        // The new WSN must not display results from the previous WSN.
+        setSimulationResult(null);
+
+    }, [network, setSimulationResult]);
 
     /* ===========================================================
        Simulation Timeline
@@ -158,7 +194,15 @@ const handleRunSimulation = async () => {
 
     }
 
+    // Capture the network and request identity for this run.
+    const requestNetwork = network;
+    const requestId = simulationRequestIdRef.current + 1;
+    simulationRequestIdRef.current = requestId;
+
     try {
+
+        // Do not keep showing results from an earlier run.
+        setSimulationResult(null);
 
         setLoading(true);
 
@@ -210,6 +254,14 @@ const handleRunSimulation = async () => {
             population_size: population,
 
         });
+
+        // Ignore responses belonging to an older WSN or superseded run.
+        if (
+            simulationRequestIdRef.current !== requestId ||
+            networkRef.current !== requestNetwork
+        ) {
+            return;
+        }
 
         /* -------------------------------
            Step 2
@@ -282,6 +334,14 @@ const handleRunSimulation = async () => {
 
     catch (error) {
 
+        // Ignore errors from a run that no longer belongs to this WSN.
+        if (
+            simulationRequestIdRef.current !== requestId ||
+            networkRef.current !== requestNetwork
+        ) {
+            return;
+        }
+
         console.error(error);
 
         addLog("Simulation failed.");
@@ -292,7 +352,10 @@ const handleRunSimulation = async () => {
 
     finally {
 
-        setLoading(false);
+        // An older request must not change the loading state of a newer run.
+        if (simulationRequestIdRef.current === requestId) {
+            setLoading(false);
+        }
 
     }
 

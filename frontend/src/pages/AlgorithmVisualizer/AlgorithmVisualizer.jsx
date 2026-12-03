@@ -1,6 +1,10 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+
+import ControlPanel from "./ControlPanel";
+import PhysicalNetwork from "./PhysicalNetwork";
 import Sidebar from "../../components/Sidebar/Sidebar";
 import { useNetwork } from "../../context/NetworkContext";
+
 import "./AlgorithmVisualizer.css";
 
 import {
@@ -13,13 +17,45 @@ import {
     Tooltip
 } from "recharts";
 
+
+const API_URL = "http://127.0.0.1:8000";
+
+
+function calculateSnapshotRMSE(trueSensors, estimatedPositions) {
+
+    if (!trueSensors || !estimatedPositions) return null;
+
+    let totalSquaredError = 0;
+    let matchedNodes = 0;
+
+    trueSensors.forEach(sensor => {
+
+        const estimated = estimatedPositions[sensor.id];
+
+        if (!estimated) return;
+
+        const dx = sensor.x - estimated.x;
+        const dy = sensor.y - estimated.y;
+
+        totalSquaredError += dx * dx + dy * dy;
+
+        matchedNodes++;
+    });
+
+    if (matchedNodes === 0) return null;
+
+    return Math.sqrt(totalSquaredError / matchedNodes);
+}
+
+
 function AlgorithmVisualizer() {
 
     const { network } = useNetwork();
 
-    /* ==========================================
-       Control States
-    ========================================== */
+
+    // ==========================================
+    // Control States
+    // ==========================================
 
     const [algorithm, setAlgorithm] =
         useState("hybrid_mfo_ga");
@@ -33,262 +69,588 @@ function AlgorithmVisualizer() {
     const [iteration, setIteration] =
         useState(0);
 
-    const maxIterations = 100;
+    const [maxIterations, setMaxIterations] =
+        useState(100);
 
-    /* ==========================================
-       Digital Twin States
-    ========================================== */
 
-    const [animatedSensors, setAnimatedSensors] =
+    // ==========================================
+    // Backend Trace States
+    // ==========================================
+
+    const [trace, setTrace] =
         useState([]);
 
-    /* ==========================================
-       Live Metrics
-    ========================================== */
-
-    const [fitness, setFitness] =
-        useState(1.000);
-
-    const [rmse, setRmse] =
-        useState(30);
-
-    const [localizationRate, setLocalizationRate] =
-        useState(70);
-
-    const [executionTime, setExecutionTime] =
+    const [currentSnapshotIndex, setCurrentSnapshotIndex] =
         useState(0);
 
-    const [graphData, setGraphData] =
-        useState([]);
+    const [simulationNetwork, setSimulationNetwork] =
+        useState(network);
 
-    /* ==========================================
-       Initialize Digital Twin
-    ========================================== */
+    const [loading, setLoading] =
+        useState(false);
+
+    const [error, setError] =
+        useState("");
+
+    const [executionTime, setExecutionTime] =
+        useState(null);
+
+    // Final backend result, including any post-optimization refinement
+    const [finalLocalizationResult, setFinalLocalizationResult] =
+        useState(null);
+
+    const [finalAnalytics, setFinalAnalytics] =
+        useState(null);
+
+    // ==========================================
+    // Sensor-Level Analysis State
+    // ==========================================
+
+    const [selectedSensorId, setSelectedSensorId] =
+        useState("");
+
+    // Tracks the active trace request so results from an older network
+    // cannot be applied after the user generates a different network.
+    const activeTraceRequestRef = useRef(null);
+
+    // Keep the latest network available to async request callbacks.
+    const networkRef = useRef(network);
+    networkRef.current = network;
+
+
+    // ==========================================
+    // Initialize Network
+    // ==========================================
 
     useEffect(() => {
 
-        if (!network) return;
+        // Invalidate any request that was started for the previous network.
+        if (activeTraceRequestRef.current) {
+            activeTraceRequestRef.current.abort();
+            activeTraceRequestRef.current = null;
+        }
 
-        setAnimatedSensors(
-            network.sensor_nodes.map(node => ({
-                ...node
-            }))
-        );
+        setRunning(false);
+        setLoading(false);
+        setSimulationNetwork(network || null);
+
+        // A trace and its metrics belong to the network that produced them.
+        // Clear them whenever the generated network changes.
+        setTrace([]);
+        setCurrentSnapshotIndex(0);
+        setIteration(0);
+        setMaxIterations(100);
+        setExecutionTime(null);
+        setFinalLocalizationResult(null);
+        setFinalAnalytics(null);
+        setError("");
 
     }, [network]);
 
-    /* ==========================================
-       Animation Loop
-    ========================================== */
 
+    // Keep a valid sensor selected whenever the network changes
     useEffect(() => {
 
-        if (!running) return;
+        const sensors = simulationNetwork?.sensor_nodes || [];
 
-        const timer = setInterval(() => {
+        if (sensors.length === 0) {
+            setSelectedSensorId("");
+            return;
+        }
 
-            setIteration(prev => {
-
-                if (prev >= maxIterations) {
-
-                    setRunning(false);
-
-                    return maxIterations;
-
-                }
-
-                return prev + 1;
-
-            });
-
-        }, 150);
-
-        return () => clearInterval(timer);
-
-    }, [running,maxIterations]);
-        /* ==========================================
-       Animate Digital Twin
-    ========================================== */
-
-    useEffect(() => {
-
-        if (!running) return;
-
-        if (!network) return;
-
-        if (animatedSensors.length === 0) return;
-
-        setAnimatedSensors(previous =>
-
-            previous.map(node => {
-
-                let dx = 0;
-                let dy = 0;
-
-                switch (algorithm) {
-
-                    case "mfo":
-
-                        dx = Math.sin(iteration * 0.15) * 0.20;
-                        dy = Math.cos(iteration * 0.15) * 0.20;
-                        break;
-
-                    case "ga":
-
-                        dx = (Math.random() - 0.5) * 0.50;
-                        dy = (Math.random() - 0.5) * 0.50;
-                        break;
-
-                    case "hybrid_mfo_ga":
-
-                        dx =
-                            Math.sin(iteration * 0.10) * 0.15 +
-                            (Math.random() - 0.5) * 0.20;
-
-                        dy =
-                            Math.cos(iteration * 0.10) * 0.15 +
-                            (Math.random() - 0.5) * 0.20;
-                        break;
-
-                    case "tlbo":
-
-                        dx = (50 - node.x) * 0.01;
-                        dy = (50 - node.y) * 0.01;
-                        break;
-
-                    case "bh":
-
-                        dx = (50 - node.x) * 0.02;
-                        dy = (50 - node.y) * 0.02;
-                        break;
-
-                    default:
-
-                        break;
-
-                }
-
-                return {
-
-                    ...node,
-
-                    x: Math.max(
-                        0,
-                        Math.min(
-                            network.network_width,
-                            node.x + dx
-                        )
-                    ),
-
-                    y: Math.max(
-                        0,
-                        Math.min(
-                            network.network_height,
-                            node.y + dy
-                        )
-                    )
-
-                };
-
-            })
-
+        const selectionExists = sensors.some(
+            sensor => String(sensor.id) === String(selectedSensorId)
         );
 
-    }, [iteration, running, algorithm, network, animatedSensors.length]);
-        /* ==========================================
-       Live Metrics
-    ========================================== */
+        if (!selectionExists) {
+            setSelectedSensorId(String(sensors[0].id));
+        }
 
-    useEffect(() => {
-
-        if (!running) return;
-
-        setFitness(prev =>
-            Math.max(0.05, prev - 0.005)
-        );
-
-        setRmse(prev =>
-            Math.max(2, prev - 0.15)
-        );
-
-        setLocalizationRate(prev =>
-            Math.min(100, prev + 0.30)
-        );
-
-        setExecutionTime(
-            Number((iteration * 0.02).toFixed(2))
-        );
-
-    }, [iteration, running]);
+    }, [simulationNetwork, selectedSensorId]);
 
 
+    // ==========================================
+    // Current Snapshot
+    // ==========================================
 
-    /* ==========================================
-       Convergence Graph
-    ========================================== */
+    const currentSnapshot = trace.length > 0
+        ? trace[currentSnapshotIndex]
+        : null;
 
-    useEffect(() => {
 
-        if (!running) return;
+    // ==========================================
+    // Estimated Sensor Positions
+    // ==========================================
 
-        setGraphData(previous => [
+    const estimatedSensors = (() => {
 
-            ...previous,
+        if (!simulationNetwork?.sensor_nodes) return [];
 
-            {
+        if (!currentSnapshot?.best_position) {
+            return simulationNetwork.sensor_nodes;
+        }
 
-                iteration,
+        return simulationNetwork.sensor_nodes.map(sensor => {
 
-                fitness: Number(
-                    fitness.toFixed(3)
-                )
+            const estimated =
+                currentSnapshot.best_position[sensor.id];
 
+            if (!estimated) return sensor;
+
+            return {
+                ...sensor,
+                x: estimated.x,
+                y: estimated.y
+            };
+
+        });
+
+    })();
+
+
+    // ==========================================
+    // Actual Optimization Population
+    // ==========================================
+
+    const populationIndividuals = Array.isArray(
+        currentSnapshot?.population
+    )
+        ? currentSnapshot.population
+        : [];
+
+    const candidateSensorCount = populationIndividuals.reduce(
+        (total, individual) => {
+            return total + Object.keys(individual.position || {}).length;
+        },
+        0
+    );
+
+
+    // ==========================================
+    // Selected Sensor Candidate Analysis
+    // ==========================================
+
+    const selectedSensor = simulationNetwork?.sensor_nodes?.find(
+        sensor => String(sensor.id) === String(selectedSensorId)
+    ) || null;
+
+    const selectedSensorCandidates = populationIndividuals
+        .map((individual, individualIndex) => {
+            const position =
+                individual.position?.[selectedSensorId] ??
+                individual.position?.[Number(selectedSensorId)];
+
+            if (
+                !position ||
+                !Number.isFinite(position.x) ||
+                !Number.isFinite(position.y)
+            ) {
+                return null;
             }
 
-        ]);
+            return {
+                id: individualIndex,
+                x: position.x,
+                y: position.y,
+                fitness: individual.fitness
+            };
+        })
+        .filter(Boolean);
 
-    }, [fitness, iteration, running]);
+    const selectedSensorBestPosition =
+        currentSnapshot?.best_position?.[selectedSensorId] ??
+        currentSnapshot?.best_position?.[Number(selectedSensorId)] ??
+        null;
+
+    // Best-position history for this sensor, taken from actual backend snapshots
+    const selectedSensorTrajectory = trace
+        .map(snapshot => {
+            const position =
+                snapshot.best_position?.[selectedSensorId] ??
+                snapshot.best_position?.[Number(selectedSensorId)];
+
+            if (
+                !position ||
+                !Number.isFinite(position.x) ||
+                !Number.isFinite(position.y)
+            ) {
+                return null;
+            }
+
+            return {
+                iteration: snapshot.iteration,
+                x: position.x,
+                y: position.y
+            };
+        })
+        .filter(Boolean);
+
+    const networkWidth =
+        simulationNetwork?.network_width || 100;
+
+    const networkHeight =
+        simulationNetwork?.network_height || 100;
+
+    const trajectoryPoints = selectedSensorTrajectory
+        .map(point => `${point.x},${point.y}`)
+        .join(" ");
 
 
+    // ==========================================
+    // Actual Metrics
+    // ==========================================
 
-    /* ==========================================
-       Animation Speed
-    ========================================== */
+    // Intermediate optimizer fitness and final backend evaluation are distinct.
+    const traceFitness = currentSnapshot?.best_fitness ?? null;
+
+    const finalFitness =
+        finalLocalizationResult?.best_fitness ??
+        finalLocalizationResult?.post_refinement_fitness ??
+        null;
+
+    const preRefinementFitness =
+        finalLocalizationResult?.pre_refinement_fitness ?? null;
+
+    const postRefinementFitness =
+        finalLocalizationResult?.post_refinement_fitness ??
+        finalLocalizationResult?.best_fitness ??
+        null;
+
+    const finalRMSE =
+        finalAnalytics?.rmse ??
+        finalLocalizationResult?.rmse ??
+        null;
+
+    const finalMLE =
+        finalAnalytics?.mean_localization_error ??
+        finalLocalizationResult?.mean_localization_error ??
+        null;
+
+    const coverageRate =
+        finalAnalytics?.localization_coverage_rate ??
+        finalAnalytics?.localization_coverage ??
+        null;
+
+    const successRate =
+        finalAnalytics?.localization_success_rate ??
+        finalAnalytics?.localization_success ??
+        null;
+
+    const localizedNodes =
+        finalAnalytics?.localized_nodes ??
+        finalLocalizationResult?.localized_nodes ??
+        null;
+
+    const totalNodes =
+        finalAnalytics?.total_nodes ??
+        simulationNetwork?.sensor_nodes?.length ??
+        0;
+
+    const refinementStatistics =
+        finalLocalizationResult?.refinement_statistics || null;
+
+    const refinementApplied =
+        finalLocalizationResult?.refinement_applied ?? false;
+
+    const fitnessReduction =
+        Number.isFinite(preRefinementFitness) &&
+        Number.isFinite(postRefinementFitness) &&
+        preRefinementFitness > 0
+            ? ((preRefinementFitness - postRefinementFitness) /
+                preRefinementFitness) * 100
+            : null;
+
+
+    // ==========================================
+    // Actual Convergence Data
+    // ==========================================
+
+    const graphData = currentSnapshot?.convergence
+        ? currentSnapshot.convergence.map((value, index) => ({
+            iteration: index + 1,
+            fitness: value
+        }))
+        : [];
+
+
+    // ==========================================
+    // Animation Speed
+    // ==========================================
 
     const getAnimationSpeed = () => {
 
         switch (speed) {
 
             case "Slow":
-                return 300;
+                return 1000;
 
             case "Fast":
-                return 70;
+                return 150;
 
             default:
-                return 150;
+                return 500;
 
         }
 
     };
 
 
+    // ==========================================
+    // Fetch Backend Trace
+    // ==========================================
 
-    /* ==========================================
-       Play Simulation
-    ========================================== */
+    const loadTrace = async () => {
 
-    const handlePlay = () => {
+        if (!network) {
+            setError(
+                "Please generate a wireless sensor network before starting the simulation."
+            );
+            return false;
+        }
+
+        // Cancel any older request before starting a new trace request.
+        if (activeTraceRequestRef.current) {
+            activeTraceRequestRef.current.abort();
+        }
+
+        // Capture the exact network used to build this request.
+        const requestNetwork = network;
+
+        const requestController = new AbortController();
+        activeTraceRequestRef.current = requestController;
+
+        setLoading(true);
+        setError("");
+        setRunning(false);
+        setTrace([]);
+        setCurrentSnapshotIndex(0);
+        setIteration(0);
+        setFinalLocalizationResult(null);
+        setFinalAnalytics(null);
+        setExecutionTime(null);
+
+        try {
+
+            const requestBody = {
+
+                network_width:
+                    network.network_width || 100,
+
+                network_height:
+                    network.network_height || 100,
+
+                sensor_nodes:
+                    network.sensor_nodes.length,
+
+                anchor_nodes:
+                    network.anchor_nodes.length,
+
+                communication_range:
+                    network.communication_range || 40,
+
+                deployment:
+                    network.deployment || "Random",
+
+                algorithm: algorithm,
+
+                seed:
+                    network.seed || 12345,
+
+                max_iterations: 100
+
+            };
+
+
+            const response = await fetch(
+                `${API_URL}/localization/trace`,
+                {
+                    method: "POST",
+
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+
+                    body: JSON.stringify(requestBody),
+                    signal: requestController.signal
+                }
+            );
+
+
+            if (!response.ok) {
+
+                const errorData = await response.json();
+
+                throw new Error(
+                    errorData.detail
+                        ? JSON.stringify(errorData.detail)
+                        : `API request failed: ${response.status}`
+                );
+
+            }
+
+
+            const data = await response.json();
+
+            // Do not apply a response if its request was invalidated.
+            if (
+                requestController.signal.aborted ||
+                activeTraceRequestRef.current !== requestController ||
+                networkRef.current !== requestNetwork
+            ) {
+                return false;
+            }
+
+            console.log("========== TRACE NETWORK DEBUG ==========");
+
+console.log(
+    "Request body:",
+    requestBody
+);
+
+console.log(
+    "First 5 backend sensors:",
+    data.network.sensor_nodes.slice(0, 5)
+);
+
+console.log(
+    "First 5 backend anchors:",
+    data.network.anchor_nodes.slice(0, 5)
+);
+
+console.log(
+    "Selected sensor ID:",
+    selectedSensorId
+);
+
+console.log(
+    "Trace snapshot count:",
+    data.trace.length
+);
+
+console.log("=========================================");
+console.log("FIRST TRACE SNAPSHOT:", data.trace[0]);
+
+console.log(
+    "LAST TRACE SNAPSHOT:",
+    data.trace[data.trace.length - 1]
+);
+
+
+            if (!Array.isArray(data.trace) || data.trace.length === 0) {
+                throw new Error(
+                    "The backend returned an empty simulation trace."
+                );
+            }
+
+
+            // Store actual backend network
+
+            setSimulationNetwork(data.network);
+
+
+            // Store actual execution snapshots
+
+            setTrace(data.trace);
+
+
+            // Start from first snapshot
+
+            setCurrentSnapshotIndex(0);
+
+
+            // Store actual iteration count
+
+            setMaxIterations(
+                data.trace_statistics?.total_iterations || 100
+            );
+
+
+            // Keep the final backend result separate from intermediate trace snapshots.
+            const result = data.localization_result || null;
+            const analytics =
+                data.analytics ||
+                result?.analytics ||
+                null;
+
+            setFinalLocalizationResult(result);
+            setFinalAnalytics(analytics);
+
+            setExecutionTime(
+                result?.execution_time ??
+                data.execution_time ??
+                null
+            );
+
+
+            setIteration(
+                data.trace[0]?.iteration || 0
+            );
+
+            return true;
+
+        } catch (err) {
+
+            if (err.name === "AbortError") {
+                return false;
+            }
+
+            if (activeTraceRequestRef.current === requestController) {
+                console.error(
+                    "Localization trace error:",
+                    err
+                );
+
+                setError(
+                    err.message || "Unable to load simulation trace."
+                );
+            }
+
+            return false;
+
+        } finally {
+
+            if (activeTraceRequestRef.current === requestController) {
+                activeTraceRequestRef.current = null;
+                setLoading(false);
+            }
+
+        }
+
+    };
+
+
+    // ==========================================
+    // Play Simulation
+    // ==========================================
+
+    const handlePlay = async () => {
+
+        if (loading) return;
+
+        if (trace.length === 0) {
+
+            const success = await loadTrace();
+
+            if (success) {
+                setRunning(true);
+            }
+
+            return;
+        }
+
+
+        if (currentSnapshotIndex >= trace.length - 1) {
+            setCurrentSnapshotIndex(0);
+        }
 
         setRunning(true);
 
     };
 
 
-
-    /* ==========================================
-       Pause Simulation
-    ========================================== */
+    // ==========================================
+    // Pause Simulation
+    // ==========================================
 
     const handlePause = () => {
 
@@ -297,45 +659,122 @@ function AlgorithmVisualizer() {
     };
 
 
-
-    /* ==========================================
-       Reset Simulation
-    ========================================== */
+    // ==========================================
+    // Reset Simulation
+    // ==========================================
 
     const handleReset = () => {
 
         setRunning(false);
 
+        setCurrentSnapshotIndex(0);
+
         setIteration(0);
 
-        setFitness(1.000);
-
-        setRmse(30);
-
-        setLocalizationRate(70);
-
-        setExecutionTime(0);
-
-        setGraphData([]);
-
-        if (network) {
-
-            setAnimatedSensors(
-
-                network.sensor_nodes.map(node => ({
-
-                    ...node
-
-                }))
-
-            );
-
-        }
+        setError("");
 
     };
-        /* ==========================================
-       JSX
-    ========================================== */
+
+
+    // ==========================================
+    // Advance One Actual Backend Snapshot
+    // ==========================================
+
+    const handleStep = () => {
+
+        if (running || loading || trace.length === 0) return;
+
+        setCurrentSnapshotIndex(previous =>
+            Math.min(previous + 1, trace.length - 1)
+        );
+
+    };
+
+
+    // ==========================================
+    // Algorithm Change
+    // ==========================================
+
+    useEffect(() => {
+
+        // Stop playback and invalidate any request for the previous algorithm.
+        setRunning(false);
+
+        if (activeTraceRequestRef.current) {
+            activeTraceRequestRef.current.abort();
+            activeTraceRequestRef.current = null;
+        }
+
+        setLoading(false);
+
+        // Clear data belonging to the previous algorithm.
+        setTrace([]);
+
+        setCurrentSnapshotIndex(0);
+
+        setIteration(0);
+
+        setExecutionTime(null);
+        setFinalLocalizationResult(null);
+        setFinalAnalytics(null);
+
+        setError("");
+
+    }, [algorithm]);
+
+
+    // ==========================================
+    // Trace Playback Engine
+    // ==========================================
+
+    useEffect(() => {
+
+        if (!running || trace.length === 0) return;
+
+
+        const timer = setInterval(() => {
+
+            setCurrentSnapshotIndex(previous => {
+
+                if (previous >= trace.length - 1) {
+
+                    setRunning(false);
+
+                    return previous;
+
+                }
+
+                return previous + 1;
+
+            });
+
+        }, getAnimationSpeed());
+
+
+        return () => clearInterval(timer);
+
+    }, [running, speed, trace.length]);
+
+
+    // ==========================================
+    // Update Current Iteration
+    // ==========================================
+
+    useEffect(() => {
+
+        if (!currentSnapshot) {
+            setIteration(0);
+            return;
+        }
+
+        setIteration(currentSnapshot.iteration);
+
+    }, [currentSnapshot]);
+
+
+    // ==========================================
+    // JSX
+    // ==========================================
 
     return (
 
@@ -344,6 +783,7 @@ function AlgorithmVisualizer() {
             <Sidebar />
 
             <main className="dashboard-content">
+
 
                 {/* ======================================
                     Page Header
@@ -354,9 +794,8 @@ function AlgorithmVisualizer() {
                     <h1>Algorithm Visualizer</h1>
 
                     <p>
-                        Observe how different localization
-                        algorithms estimate unknown sensor
-                        positions using a Digital Twin.
+                        Observe actual optimization iterations and
+                        wireless sensor localization using a Digital Twin.
                     </p>
 
                 </div>
@@ -366,302 +805,661 @@ function AlgorithmVisualizer() {
                     Control Panel
                 ======================================= */}
 
-                <div className="visualizer-card">
+                <ControlPanel
+                    algorithm={algorithm}
+                    setAlgorithm={setAlgorithm}
+                    speed={speed}
+                    setSpeed={setSpeed}
+                    running={running}
+                    iteration={iteration}
+                    maxIterations={maxIterations}
+                    onPlay={handlePlay}
+                    onPause={handlePause}
+                    onStep={handleStep}
+                    canStep={
+                        !running &&
+                        !loading &&
+                        trace.length > 0 &&
+                        currentSnapshotIndex < trace.length - 1
+                    }
+                    onReset={handleReset}
+                />
 
-                    <div className="control-panel">
 
-                        {/* Algorithm */}
+                {/* ======================================
+                    Loading and Error Messages
+                ======================================= */}
 
-                        <div className="control-group">
+                {loading && (
 
-                            <label>
+                    <div className="visualizer-card">
 
-                                Algorithm
+                        <h3>Preparing Simulation...</h3>
 
-                            </label>
+                        <p>
+                            Executing the selected optimization algorithm
+                            and collecting actual iteration snapshots.
+                        </p>
 
-                            <select
-                                value={algorithm}
-                                onChange={(e) =>
-                                    setAlgorithm(e.target.value)
-                                }
-                            >
+                    </div>
 
-                                <option value="mfo">
-                                    MFO
-                                </option>
+                )}
 
-                                <option value="ga">
-                                    GA
-                                </option>
 
-                                <option value="hybrid_mfo_ga">
-                                    Hybrid MFO-GA
-                                </option>
+                {error && (
 
-                                <option value="tlbo">
-                                    TLBO
-                                </option>
+                    <div className="visualizer-card">
 
-                                <option value="bh">
-                                    Black Hole
-                                </option>
+                        <h3>Simulation Error</h3>
 
-                            </select>
+                        <p>{error}</p>
 
+                    </div>
+
+                )}
+
+
+                {/* ======================================
+                    Current Algorithm Phase
+                ======================================= */}
+
+                {currentSnapshot && (
+
+                    <div className="visualizer-card">
+
+                        <h2>
+                            Iteration {currentSnapshot.iteration}
+                        </h2>
+
+                        <p>
+                            Phase: {
+                                currentSnapshot.phase?.replaceAll("_", " ") || "Processing"
+                            }
+                        </p>
+
+                        <p>
+                            Operation: {currentSnapshot.operation || "--"}
+                        </p>
+
+                        <p>
+                            Snapshot: {currentSnapshotIndex + 1} / {trace.length}
+                        </p>
+
+                    </div>
+
+                )}
+
+
+                {/* ======================================
+                    Final Localization Result
+                ======================================= */}
+
+                {finalLocalizationResult && (
+                    <div className="visualizer-card">
+                        <h2>Final Localization Results</h2>
+                        <p>
+                            These metrics come from the completed backend run,
+                            including any accepted least-squares refinement. They
+                            are separate from intermediate optimization snapshots.
+                        </p>
+
+                        <div className="metrics-grid">
+                            <div className="metric-card">
+                                <h3>Final RMSE</h3>
+                                <h2>{finalRMSE !== null ? Number(finalRMSE).toFixed(3) : "--"}</h2>
+                            </div>
+                            <div className="metric-card">
+                                <h3>Mean Localization Error</h3>
+                                <h2>{finalMLE !== null ? Number(finalMLE).toFixed(3) : "--"}</h2>
+                            </div>
+                            <div className="metric-card">
+                                <h3>Localization Coverage</h3>
+                                <h2>{coverageRate !== null ? `${Number(coverageRate).toFixed(1)}%` : "--"}</h2>
+                            </div>
+                            <div className="metric-card">
+                                <h3>Localization Success</h3>
+                                <h2>{successRate !== null ? `${Number(successRate).toFixed(1)}%` : "--"}</h2>
+                            </div>
                         </div>
 
-
-
-                        {/* Speed */}
-
-                        <div className="control-group">
-
-                            <label>
-
-                                Animation Speed
-
-                            </label>
-
-                            <select
-                                value={speed}
-                                onChange={(e) =>
-                                    setSpeed(e.target.value)
-                                }
-                            >
-
-                                <option>
-
-                                    Slow
-
-                                </option>
-
-                                <option>
-
-                                    Normal
-
-                                </option>
-
-                                <option>
-
-                                    Fast
-
-                                </option>
-
-                            </select>
-
+                        <div style={{
+                            display: "flex",
+                            gap: "22px",
+                            flexWrap: "wrap",
+                            marginTop: "18px"
+                        }}>
+                            <span>
+                                Localized nodes: <strong>
+                                    {localizedNodes !== null ? `${localizedNodes} / ${totalNodes}` : "--"}
+                                </strong>
+                            </span>
+                            <span>
+                                Execution time: <strong>
+                                    {executionTime !== null ? `${Number(executionTime).toFixed(3)} s` : "--"}
+                                </strong>
+                            </span>
+                            <span>
+                                Refinement: <strong>{refinementApplied ? "Applied" : "Not applied"}</strong>
+                            </span>
                         </div>
 
+                        {(preRefinementFitness !== null || postRefinementFitness !== null) && (
+                            <div style={{ marginTop: "18px" }}>
+                                <h3>Least-Squares Refinement</h3>
+                                <div style={{
+                                    display: "flex",
+                                    gap: "22px",
+                                    flexWrap: "wrap"
+                                }}>
+                                    <span>
+                                        Fitness before: <strong>
+                                            {preRefinementFitness !== null ? Number(preRefinementFitness).toFixed(3) : "--"}
+                                        </strong>
+                                    </span>
+                                    <span>
+                                        Fitness after: <strong>
+                                            {postRefinementFitness !== null ? Number(postRefinementFitness).toFixed(3) : "--"}
+                                        </strong>
+                                    </span>
+                                    <span>
+                                        Fitness reduction: <strong>
+                                            {fitnessReduction !== null ? `${fitnessReduction.toFixed(2)}%` : "--"}
+                                        </strong>
+                                    </span>
+                                </div>
+
+                                {refinementStatistics && (
+                                    <p style={{ marginTop: "12px" }}>
+                                        Nodes refined: <strong>{refinementStatistics.refined_nodes ?? "--"}</strong>
+                                        {" · "}Accepted: <strong>{refinementStatistics.accepted_refinements ?? "--"}</strong>
+                                        {" · "}Skipped (insufficient anchors): <strong>{refinementStatistics.skipped_insufficient_anchors ?? "--"}</strong>
+                                    </p>
+                                )}
+                            </div>
+                        )}
+
+                        <p style={{
+                            marginTop: "14px",
+                            fontSize: "0.9rem",
+                            color: "#94a3b8"
+                        }}>
+                            Coverage means an estimated position exists. Success means
+                            the position error is within the backend accuracy threshold.
+                            Lower range-residual fitness does not necessarily guarantee
+                            lower coordinate RMSE.
+                        </p>
+                    </div>
+                )}
+
+                {/* ======================================
+                    Physical Network and Population Twin
+                ======================================= */}
+
+                <div className="visualizer-container">
 
 
-                        {/* Buttons */}
+                    {/* Physical Network */}
 
-                        <div className="button-group">
-
-                            <button
-                                onClick={handlePlay}
-                            >
-
-                                ▶ Play
-
-                            </button>
-
-                            <button
-                                onClick={handlePause}
-                            >
-
-                                ⏸ Pause
-
-                            </button>
-
-                            <button
-                                onClick={handleReset}
-                            >
-
-                                ↺ Reset
-
-                            </button>
-
-                        </div>
+                    <PhysicalNetwork
+                        network={simulationNetwork}
+                        trace={trace}
+                        currentSnapshotIndex={currentSnapshotIndex}
+                    />
 
 
+                    {/* ======================================
+                        Population Visualization
+                    ======================================= */}
 
-                        {/* Iteration */}
+                    <div className="visualizer-card">
 
-                        <div className="iteration-box">
+                        <h2>Optimization Population - Digital Twin</h2>
 
-                            <strong>
+                        <p>
+                            Actual candidate positions from the algorithm population
+                        </p>
 
-                                Iteration
 
-                            </strong>
+                        {/* Population Information */}
+
+                        <div style={{
+                            display: "flex",
+                            gap: "20px",
+                            flexWrap: "wrap",
+                            marginBottom: "15px"
+                        }}>
 
                             <span>
+                                Population: <strong>
+                                    {populationIndividuals.length}
+                                </strong>
+                            </span>
 
-                                {iteration} / {maxIterations}
+                            <span>
+                                Candidate Positions: <strong>
+                                    {candidateSensorCount}
+                                </strong>
+                            </span>
 
+                            <span>
+                                Phase: <strong>
+                                    {currentSnapshot?.phase?.replaceAll("_", " ") || "Waiting"}
+                                </strong>
+                            </span>
+
+                        </div>
+
+
+                        {/* Population Visualization */}
+
+                        <svg
+                            width="100%"
+                            height="420"
+                            viewBox={`0 0 ${
+                                simulationNetwork?.network_width || 100
+                            } ${
+                                simulationNetwork?.network_height || 100
+                            }`}
+                            preserveAspectRatio="xMidYMid meet"
+                            style={{
+                                background: "#f8fafc",
+                                borderRadius: "10px",
+                                border: "1px solid #e2e8f0"
+                            }}
+                        >
+
+
+                            {/* Candidate Positions from All Individuals */}
+
+                            {populationIndividuals.map(
+                                (individual, individualIndex) =>
+
+                                    Object.entries(
+                                        individual.position || {}
+                                    ).map(([sensorId, position]) => {
+
+                                        if (
+                                            !Number.isFinite(position?.x) ||
+                                            !Number.isFinite(position?.y)
+                                        ) {
+                                            return null;
+                                        }
+
+                                        return (
+
+                                            <circle
+                                                key={`candidate-${individualIndex}-${sensorId}`}
+                                                cx={position.x}
+                                                cy={position.y}
+                                                r="0.65"
+                                                fill="#f59e0b"
+                                                opacity="0.22"
+                                            />
+
+                                        );
+
+                                    })
+
+                            )}
+
+
+                            {/* Anchor Nodes */}
+
+                            {simulationNetwork?.anchor_nodes?.map(anchor => (
+
+                                <circle
+                                    key={`population-anchor-${anchor.id}`}
+                                    cx={anchor.x}
+                                    cy={anchor.y}
+                                    r="1.8"
+                                    fill="#2563eb"
+                                    stroke="#ffffff"
+                                    strokeWidth="0.3"
+                                />
+
+                            ))}
+
+
+                            {/* Best Estimated Solution */}
+
+                            {currentSnapshot?.best_position &&
+
+                                estimatedSensors.map(sensor => (
+
+                                    <circle
+                                        key={`population-best-${sensor.id}`}
+                                        cx={sensor.x}
+                                        cy={sensor.y}
+                                        r="1.4"
+                                        fill="#16a34a"
+                                        stroke="#ffffff"
+                                        strokeWidth="0.3"
+                                    />
+
+                                ))
+
+                            }
+
+                        </svg>
+
+
+                        {/* Legend */}
+
+                        <div style={{
+                            display: "flex",
+                            gap: "22px",
+                            flexWrap: "wrap",
+                            marginTop: "16px",
+                            justifyContent: "center"
+                        }}>
+
+                            <span style={{ color: "#f59e0b" }}>
+                                ● Population Candidates
+                            </span>
+
+                            <span style={{ color: "#16a34a" }}>
+                                ● Best Estimated Positions
+                            </span>
+
+                            <span style={{ color: "#2563eb" }}>
+                                ● Anchor Nodes
                             </span>
 
                         </div>
 
                     </div>
 
-                </div>
-                                {/* ======================================
-                    Physical Network
-                ======================================= */}
 
-                <div className="visualizer-container">
+                    {/* ======================================
+                        Sensor-Level Analysis
+                    ======================================= */}
 
-                    {/* Physical Network */}
+                    <div className="visualizer-card sensor-analysis-card">
 
-                    <div className="visualizer-card">
+                        <h2>Sensor-Level Analysis</h2>
 
-                        <h2>Physical Network</h2>
+                        <p>
+                            Inspect actual candidate positions and the best-position
+                            history of one sensor throughout the optimization trace.
+                        </p>
 
-                        <svg
-                            width="100%"
-                            height="420"
-                            viewBox={`0 0 ${network?.network_width || 100} ${network?.network_height || 100}`}
-                        >
+                        <div style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "14px",
+                            flexWrap: "wrap",
+                            margin: "18px 0"
+                        }}>
 
-                            {/* Communication Range */}
+                            <label htmlFor="sensor-analysis-select">
+                                <strong>Select Sensor:</strong>
+                            </label>
 
-                            {network?.anchor_nodes?.map((anchor) => (
+                            <select
+                                id="sensor-analysis-select"
+                                value={selectedSensorId}
+                                onChange={event =>
+                                    setSelectedSensorId(event.target.value)
+                                }
+                                disabled={!simulationNetwork?.sensor_nodes?.length}
+                                style={{
+                                    minWidth: "180px",
+                                    padding: "10px 12px",
+                                    border: "1px solid #cbd5e1",
+                                    borderRadius: "8px",
+                                    background: "#ffffff",
+                                    color: "#1e293b"
+                                }}
+                            >
 
-                                <circle
-                                    key={`range-${anchor.id}`}
-                                    cx={anchor.x}
-                                    cy={anchor.y}
-                                    r={network.communication_range}
-                                    fill="rgba(59,130,246,0.08)"
-                                    stroke="none"
-                                />
+                                {simulationNetwork?.sensor_nodes?.map(sensor => (
+                                    <option
+                                        key={sensor.id}
+                                        value={String(sensor.id)}
+                                    >
+                                        Sensor {sensor.id}
+                                    </option>
+                                ))}
 
-                            ))}
+                            </select>
 
-                            {/* Anchors */}
+                            <span>
+                                Candidate positions:{" "}
+                                <strong>{selectedSensorCandidates.length}</strong>
+                            </span>
 
-                            {network?.anchor_nodes?.map((anchor) => (
+                            <span>
+                                Recorded best positions:{" "}
+                                <strong>{selectedSensorTrajectory.length}</strong>
+                            </span>
 
-                                <circle
-                                    key={`anchor-${anchor.id}`}
-                                    cx={anchor.x}
-                                    cy={anchor.y}
-                                    r="2"
-                                    fill="#2563eb"
-                                />
+                        </div>
 
-                            ))}
 
-                            {/* Unknown Sensors */}
+                        {selectedSensor ? (
 
-                            {network?.sensor_nodes?.map((sensor) => (
+                            <>
 
-                                <circle
-                                    key={`sensor-${sensor.id}`}
-                                    cx={sensor.x}
-                                    cy={sensor.y}
-                                    r="1.8"
-                                    fill="#9ca3af"
-                                />
+                                <svg
+                                    width="100%"
+                                    height="360"
+                                    viewBox={`0 0 ${networkWidth} ${networkHeight}`}
+                                    preserveAspectRatio="xMidYMid meet"
+                                    style={{
+                                        background: "#f8fafc",
+                                        border: "1px solid #e2e8f0",
+                                        borderRadius: "10px"
+                                    }}
+                                >
 
-                            ))}
+                                    {/* Actual ground-truth sensor position */}
 
-                        </svg>
+                                    <circle
+                                        cx={selectedSensor.x}
+                                        cy={selectedSensor.y}
+                                        r="2.2"
+                                        fill="#2563eb"
+                                        stroke="#ffffff"
+                                        strokeWidth="0.5"
+                                    />
+
+
+                                    {/* Candidate positions for the selected sensor */}
+
+                                    {selectedSensorCandidates.map(candidate => (
+
+                                        <circle
+                                            key={`sensor-candidate-${candidate.id}`}
+                                            cx={candidate.x}
+                                            cy={candidate.y}
+                                            r="1.15"
+                                            fill="#f59e0b"
+                                            opacity="0.65"
+                                        />
+
+                                    ))}
+
+
+                                    {/* Best-position trajectory from actual trace snapshots */}
+
+                                    {selectedSensorTrajectory.length > 1 && (
+
+                                        <polyline
+                                            points={trajectoryPoints}
+                                            fill="none"
+                                            stroke="#16a34a"
+                                            strokeWidth="0.55"
+                                            strokeDasharray="1.2 0.7"
+                                            opacity="0.9"
+                                        />
+
+                                    )}
+
+
+                                    {/* Current best estimated position */}
+
+                                    {selectedSensorBestPosition &&
+                                        Number.isFinite(selectedSensorBestPosition.x) &&
+                                        Number.isFinite(selectedSensorBestPosition.y) && (
+
+                                            <circle
+                                                cx={selectedSensorBestPosition.x}
+                                                cy={selectedSensorBestPosition.y}
+                                                r="2"
+                                                fill="#16a34a"
+                                                stroke="#ffffff"
+                                                strokeWidth="0.5"
+                                            />
+
+                                    )}
+
+
+                                    {/* Anchor nodes for spatial reference */}
+
+                                    {simulationNetwork?.anchor_nodes?.map(anchor => (
+
+                                        <circle
+                                            key={`sensor-analysis-anchor-${anchor.id}`}
+                                            cx={anchor.x}
+                                            cy={anchor.y}
+                                            r="1.4"
+                                            fill="#64748b"
+                                            opacity="0.75"
+                                        />
+
+                                    ))}
+
+                                </svg>
+
+
+                                {/* Selected sensor coordinate details */}
+
+                                <div style={{
+                                    display: "flex",
+                                    gap: "18px",
+                                    flexWrap: "wrap",
+                                    justifyContent: "center",
+                                    marginTop: "16px"
+                                }}>
+
+                                    <span>
+                                        Actual position:{" "}
+                                        <strong>
+                                            ({Number(selectedSensor.x).toFixed(2)},{" "}
+                                            {Number(selectedSensor.y).toFixed(2)})
+                                        </strong>
+                                    </span>
+
+                                    <span>
+                                        Best estimate:{" "}
+                                        <strong>
+                                            {selectedSensorBestPosition
+                                                ? `(${Number(selectedSensorBestPosition.x).toFixed(2)}, ${Number(selectedSensorBestPosition.y).toFixed(2)})`
+                                                : "Not available in this snapshot"}
+                                        </strong>
+                                    </span>
+
+                                </div>
+
+
+                                <div style={{
+                                    display: "flex",
+                                    gap: "22px",
+                                    flexWrap: "wrap",
+                                    justifyContent: "center",
+                                    marginTop: "16px"
+                                }}>
+
+                                    <span style={{ color: "#f59e0b" }}>
+                                        ● Candidate positions
+                                    </span>
+
+                                    <span style={{ color: "#2563eb" }}>
+                                        ● Actual sensor position
+                                    </span>
+
+                                    <span style={{ color: "#16a34a" }}>
+                                        ● Best estimate / trajectory
+                                    </span>
+
+                                    <span style={{ color: "#64748b" }}>
+                                        ● Anchor nodes
+                                    </span>
+
+                                </div>
+
+
+                                <p style={{
+                                    marginTop: "14px",
+                                    fontSize: "0.9rem",
+                                    color: "#64748b",
+                                    textAlign: "center"
+                                }}>
+                                    Candidate dots are shown only when the current
+                                    backend snapshot contains population coordinates.
+                                    The trajectory connects best estimates recorded
+                                    in the returned trace; it does not interpolate
+                                    or invent positions.
+                                </p>
+
+                            </>
+
+                        ) : (
+
+                            <p>
+                                Generate a network to inspect an individual sensor.
+                            </p>
+
+                        )}
 
                     </div>
 
-
-
-                    {/* Digital Twin */}
-
-                    <div className="visualizer-card">
-
-                        <h2>Digital Twin</h2>
-
-                        <svg
-                            width="100%"
-                            height="420"
-                            viewBox={`0 0 ${network?.network_width || 100} ${network?.network_height || 100}`}
-                        >
-
-                            {/* Anchors */}
-
-                            {network?.anchor_nodes?.map(anchor => (
-
-                                <circle
-                                    key={`dt-anchor-${anchor.id}`}
-                                    cx={anchor.x}
-                                    cy={anchor.y}
-                                    r="2"
-                                    fill="#2563eb"
-                                />
-
-                            ))}
-
-                            {/* Estimated Sensors */}
-
-                            {animatedSensors.map(sensor => (
-
-                                <circle
-                                    key={`dt-${sensor.id}`}
-                                    cx={sensor.x}
-                                    cy={sensor.y}
-                                    r="2"
-                                    fill="#22c55e"
-                                />
-
-                            ))}
-
-                        </svg>
-
-                    </div>
-
                 </div>
-
 
 
                 {/* ======================================
-                    Live Metrics
+                    Optimization Trace Metrics
                 ======================================= */}
 
                 <div className="metrics-grid">
 
                     <div className="metric-card">
-
-                        <h3>Fitness</h3>
-
-                        <h2>{fitness.toFixed(3)}</h2>
-
+                        <h3>Current Trace Fitness</h3>
+                        <h2>
+                            {traceFitness !== null
+                                ? Number(traceFitness).toFixed(3)
+                                : "--"}
+                        </h2>
                     </div>
 
                     <div className="metric-card">
-
-                        <h3>RMSE</h3>
-
-                        <h2>{rmse.toFixed(2)}</h2>
-
+                        <h3>Final RMSE</h3>
+                        <h2>
+                            {finalRMSE !== null
+                                ? Number(finalRMSE).toFixed(3)
+                                : "--"}
+                        </h2>
                     </div>
 
                     <div className="metric-card">
-
-                        <h3>Localization Rate</h3>
-
-                        <h2>{localizationRate.toFixed(1)}%</h2>
-
+                        <h3>Localization Success</h3>
+                        <h2>
+                            {successRate !== null
+                                ? `${Number(successRate).toFixed(1)}%`
+                                : "--"}
+                        </h2>
                     </div>
 
                     <div className="metric-card">
-
                         <h3>Execution Time</h3>
-
-                        <h2>{executionTime.toFixed(2)} s</h2>
-
+                        <h2>
+                            {executionTime !== null
+                                ? `${Number(executionTime).toFixed(3)} s`
+                                : "--"}
+                        </h2>
                     </div>
 
                 </div>
-
 
 
                 {/* ======================================
@@ -670,7 +1468,7 @@ function AlgorithmVisualizer() {
 
                 <div className="visualizer-card">
 
-                    <h2>Convergence Graph</h2>
+                    <h2>Actual Fitness Convergence</h2>
 
                     <ResponsiveContainer
                         width="100%"
@@ -679,9 +1477,18 @@ function AlgorithmVisualizer() {
 
                         <LineChart data={graphData}>
 
-                            <CartesianGrid strokeDasharray="3 3" />
+                            <CartesianGrid
+                                strokeDasharray="3 3"
+                            />
 
-                            <XAxis dataKey="iteration" />
+                            <XAxis
+                                dataKey="iteration"
+                                label={{
+                                    value: "Iteration",
+                                    position: "insideBottom",
+                                    offset: -5
+                                }}
+                            />
 
                             <YAxis />
 
@@ -693,6 +1500,7 @@ function AlgorithmVisualizer() {
                                 stroke="#2563eb"
                                 strokeWidth={2}
                                 dot={false}
+                                isAnimationActive={false}
                             />
 
                         </LineChart>
@@ -700,6 +1508,7 @@ function AlgorithmVisualizer() {
                     </ResponsiveContainer>
 
                 </div>
+
 
             </main>
 
@@ -709,4 +1518,5 @@ function AlgorithmVisualizer() {
 
 }
 
-export default AlgorithmVisualizer;
+
+export default AlgorithmVisualizer                

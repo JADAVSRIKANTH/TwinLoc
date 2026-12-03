@@ -2,7 +2,7 @@
    PART 1 - Imports, Context & Helper Functions
 ============================================================ */
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import Sidebar from "../../components/Sidebar/Sidebar";
 
@@ -41,6 +41,26 @@ function Analytics() {
 
     const [loadingComparison, setLoadingComparison] =
         useState(false);
+
+    /* ============================================================
+       Comparison Request / Network Change Protection
+    ============================================================ */
+
+    // Keep track of the active network and invalidate comparisons
+    // immediately when a different network is rendered.
+    const networkRef = useRef(network);
+    const comparisonRequestIdRef = useRef(0);
+
+    if (networkRef.current !== network) {
+        networkRef.current = network;
+        comparisonRequestIdRef.current += 1;
+    }
+
+    // A comparison from the previous network must not leave the
+    // comparison button stuck in its loading state.
+    useEffect(() => {
+        setLoadingComparison(false);
+    }, [network]);
 
     /* ============================================================
        Helper Functions
@@ -127,6 +147,11 @@ function Analytics() {
 
         }
 
+        // Capture the network and identify this comparison request.
+        const requestNetwork = network;
+        const requestId = comparisonRequestIdRef.current + 1;
+        comparisonRequestIdRef.current = requestId;
+
         setLoadingComparison(true);
 
         try {
@@ -155,8 +180,10 @@ function Analytics() {
                     algorithm:
                         "hybrid_mfo_ga",
 
+                    // Preserve seed 0; use the fallback only when
+                    // the network seed is null or undefined.
                     seed:
-                        network.seed || 12345,
+                        network.seed ?? 12345,
 
                     max_iterations: 100,
 
@@ -164,11 +191,28 @@ function Analytics() {
 
                 });
 
+            // Ignore results if the user generated another WSN or
+            // started a newer comparison while this request was running.
+            if (
+                comparisonRequestIdRef.current !== requestId ||
+                networkRef.current !== requestNetwork
+            ) {
+                return;
+            }
+
             setComparisonResults(
                 response.results
             );
 
         } catch (error) {
+
+            // Do not show errors from requests that are no longer active.
+            if (
+                comparisonRequestIdRef.current !== requestId ||
+                networkRef.current !== requestNetwork
+            ) {
+                return;
+            }
 
             console.error(
                 "Comparison failed:",
@@ -181,7 +225,11 @@ function Analytics() {
 
         } finally {
 
-            setLoadingComparison(false);
+            // An older request must not change the loading state of
+            // a newer comparison or a newly generated network.
+            if (comparisonRequestIdRef.current === requestId) {
+                setLoadingComparison(false);
+            }
 
         }
 

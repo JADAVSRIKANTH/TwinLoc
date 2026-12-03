@@ -1,10 +1,11 @@
+
 import math
 
 
 class LocalizationProblem:
     """
-    Represents the WSN localization problem.
-    Provides common utility functions used by all localization algorithms.
+    WSN localization objective based on measured
+    sensor-to-anchor distances.
     """
 
     def __init__(
@@ -12,134 +13,89 @@ class LocalizationProblem:
         sensor_nodes,
         anchor_nodes,
         communication_range,
+        measured_distances,
     ):
+        if measured_distances is None:
+            raise ValueError("Measured distances are required.")
+
         self.sensor_nodes = sensor_nodes
         self.anchor_nodes = anchor_nodes
         self.communication_range = communication_range
+        self.measured_distances = measured_distances
+
+        self.anchor_lookup = {
+            anchor["id"]: anchor
+            for anchor in anchor_nodes
+        }
 
     def euclidean_distance(self, p1, p2):
-        """
-        Compute Euclidean distance between two nodes.
-        """
-
-        return math.sqrt(
-            (p1["x"] - p2["x"]) ** 2 +
-            (p1["y"] - p2["y"]) ** 2
+        return math.hypot(
+            p1["x"] - p2["x"],
+            p1["y"] - p2["y"],
         )
 
     def get_neighbors(self):
-        """
-        Find all anchor nodes within the communication range
-        of each sensor node.
-
-        Returns:
-            dict
-        """
-
         neighbors = {}
 
         for sensor in self.sensor_nodes:
+            sensor_id = sensor["id"]
+
+            measurements = self.measured_distances.get(
+                sensor_id,
+                self.measured_distances.get(str(sensor_id), {}),
+            )
 
             sensor_neighbors = []
 
-            for anchor in self.anchor_nodes:
+            for anchor_id, distance in measurements.items():
+                if anchor_id not in self.anchor_lookup:
+                    continue
 
-                distance = self.euclidean_distance(sensor, anchor)
+                sensor_neighbors.append({
+                    "anchor_id": anchor_id,
+                    "distance": float(distance),
+                })
 
-                if distance <= self.communication_range:
-
-                    sensor_neighbors.append({
-                        "anchor_id": anchor["id"],
-                        "distance": distance
-                    })
-
-            neighbors[sensor["id"]] = sensor_neighbors
+            neighbors[sensor_id] = sensor_neighbors
 
         return neighbors
 
     def compute_distance_matrix(self):
-        """
-        Compute the distance between every sensor node
-        and every anchor node.
-
-        Returns:
-            dict
-        """
-
-        distance_matrix = {}
-
-        for sensor in self.sensor_nodes:
-
-            sensor_distances = {}
-
-            for anchor in self.anchor_nodes:
-
-                sensor_distances[anchor["id"]] = self.euclidean_distance(
-                    sensor,
-                    anchor
-                )
-
-            distance_matrix[sensor["id"]] = sensor_distances
-
-        return distance_matrix
-
-    def fitness(self, estimated_positions):
-        """
-        Compute the localization error of a candidate solution.
-
-        The fitness is calculated using only neighboring anchors
-        (anchors inside the communication range).
-
-        Lower fitness indicates a better localization solution.
-
-        Parameters
-        ----------
-        estimated_positions : dict
-            {
-                sensor_id: {
-                    "x": value,
-                    "y": value
-                }
+        return {
+            sensor_id: {
+                anchor_id: float(distance)
+                for anchor_id, distance in measurements.items()
+                if anchor_id in self.anchor_lookup
             }
-
-        Returns
-        -------
-        float
-            Total localization error.
-        """
-
-        neighbors = self.get_neighbors()
-
-        # Fast lookup for anchors
-        anchor_lookup = {
-            anchor["id"]: anchor
-            for anchor in self.anchor_nodes
+            for sensor_id, measurements in self.measured_distances.items()
         }
 
+    def fitness(self, estimated_positions):
+        neighbors = self.get_neighbors()
         total_error = 0.0
 
         for sensor in self.sensor_nodes:
-
             sensor_id = sensor["id"]
 
-            if sensor_id not in estimated_positions:
+            estimated_sensor = estimated_positions.get(
+                sensor_id,
+                estimated_positions.get(str(sensor_id)),
+            )
+
+            if estimated_sensor is None:
                 continue
 
-            estimated_sensor = estimated_positions[sensor_id]
-
-            for neighbor in neighbors[sensor_id]:
-
-                anchor = anchor_lookup[neighbor["anchor_id"]]
+            for neighbor in neighbors.get(sensor_id, []):
+                anchor = self.anchor_lookup[neighbor["anchor_id"]]
 
                 measured_distance = neighbor["distance"]
 
                 estimated_distance = self.euclidean_distance(
                     estimated_sensor,
-                    anchor
+                    anchor,
                 )
 
-                total_error += (
-                    measured_distance - estimated_distance
-                ) ** 2
+                residual = measured_distance - estimated_distance
+                total_error += residual ** 2
 
-        return total_error
+        return float(total_error)
