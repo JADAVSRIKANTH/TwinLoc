@@ -16,6 +16,7 @@ import {
     ResponsiveContainer,
     BarChart,
     Bar,
+    Cell,
     XAxis,
     YAxis,
     CartesianGrid,
@@ -83,6 +84,26 @@ function Analytics() {
                 return algorithm || "--";
 
         }
+
+    };
+
+    // Keep each algorithm's color consistent across all analytics charts.
+    const getAlgorithmColor = (algorithm) => {
+
+        // Normalize algorithm names so values such as
+        // "hybrid_mfo_ga", "Hybrid MFO-GA", and "HYBRID MFO GA"
+        // all resolve to the same color.
+        const normalizedAlgorithm = String(algorithm || "")
+            .toLowerCase()
+            .replace(/[^a-z0-9]/g, "");
+
+        const colors = {
+            mfo: "#3B82F6",          // Blue
+            ga: "#8B5CF6",           // Purple
+            hybridmfoga: "#10B981",  // Green
+        };
+
+        return colors[normalizedAlgorithm] || "#64748B";
 
     };
 
@@ -689,12 +710,36 @@ function Analytics() {
                                             formatNumber(value)
                                         }
                                         labelFormatter={getAlgorithmName}
+                                        contentStyle={{
+                                            backgroundColor: "#0F172A",
+                                            border: "1px solid #334155",
+                                            borderRadius: "8px",
+                                            color: "#F8FAFC",
+                                            padding: "10px 14px",
+                                            boxShadow: "0 4px 12px rgba(0, 0, 0, 0.2)",
+                                        }}
+                                        labelStyle={{
+                                            color: "#F8FAFC",
+                                            fontWeight: 700,
+                                            marginBottom: "4px",
+                                        }}
+                                        itemStyle={{
+                                            color: "#E2E8F0",
+                                            fontWeight: 500,
+                                        }}
                                     />
 
                                     <Bar
                                         dataKey="rmse"
                                         name="RMSE"
-                                    />
+                                    >
+                                        {comparisonResults.map((item) => (
+                                            <Cell
+                                                key={item.algorithm}
+                                                fill={getAlgorithmColor(item.algorithm)}
+                                            />
+                                        ))}
+                                    </Bar>
 
                                 </BarChart>
 
@@ -731,12 +776,36 @@ function Analytics() {
                                             formatPercent(value)
                                         }
                                         labelFormatter={getAlgorithmName}
+                                        contentStyle={{
+                                            backgroundColor: "#0F172A",
+                                            border: "1px solid #334155",
+                                            borderRadius: "8px",
+                                            color: "#F8FAFC",
+                                            padding: "10px 14px",
+                                            boxShadow: "0 4px 12px rgba(0, 0, 0, 0.2)",
+                                        }}
+                                        labelStyle={{
+                                            color: "#F8FAFC",
+                                            fontWeight: 700,
+                                            marginBottom: "4px",
+                                        }}
+                                        itemStyle={{
+                                            color: "#E2E8F0",
+                                            fontWeight: 500,
+                                        }}
                                     />
 
                                     <Bar
                                         dataKey="success_rate"
                                         name="Success Rate (%)"
-                                    />
+                                    >
+                                        {comparisonResults.map((item) => (
+                                            <Cell
+                                                key={item.algorithm}
+                                                fill={getAlgorithmColor(item.algorithm)}
+                                            />
+                                        ))}
+                                    </Bar>
 
                                 </BarChart>
 
@@ -773,12 +842,36 @@ function Analytics() {
                                             formatTime(value)
                                         }
                                         labelFormatter={getAlgorithmName}
+                                        contentStyle={{
+                                            backgroundColor: "#0F172A",
+                                            border: "1px solid #334155",
+                                            borderRadius: "8px",
+                                            color: "#F8FAFC",
+                                            padding: "10px 14px",
+                                            boxShadow: "0 4px 12px rgba(0, 0, 0, 0.2)",
+                                        }}
+                                        labelStyle={{
+                                            color: "#F8FAFC",
+                                            fontWeight: 700,
+                                            marginBottom: "4px",
+                                        }}
+                                        itemStyle={{
+                                            color: "#E2E8F0",
+                                            fontWeight: 500,
+                                        }}
                                     />
 
                                     <Bar
                                         dataKey="execution_time"
                                         name="Execution Time (sec)"
-                                    />
+                                    >
+                                        {comparisonResults.map((item) => (
+                                            <Cell
+                                                key={item.algorithm}
+                                                fill={getAlgorithmColor(item.algorithm)}
+                                            />
+                                        ))}
+                                    </Bar>
 
                                 </BarChart>
 

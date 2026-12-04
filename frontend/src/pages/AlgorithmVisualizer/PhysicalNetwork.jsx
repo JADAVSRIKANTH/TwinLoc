@@ -34,6 +34,9 @@ function PhysicalNetwork({
 
     const currentSnapshot = snapshotsToShow[snapshotsToShow.length - 1];
 
+    // Presentation-only horizontal expansion; backend coordinates stay unchanged.
+    const displayX = value => Number(value) * 1.8;
+
     // Identify an MFO trace from its backend-specific metadata anywhere
     // in the supplied trace, so the first evaluation step is visualized too.
     const isMfoTrace = Array.isArray(trace) && trace.some(snapshot =>
@@ -239,8 +242,8 @@ function PhysicalNetwork({
 
             <svg
                 width="100%"
-                height="420"
-                viewBox={`0 0 ${network?.network_width || 100} ${network?.network_height || 100}`}
+                height="580"
+                viewBox={`0 0 ${(network?.network_width || 100) * 1.8} ${network?.network_height || 100}`}
                 preserveAspectRatio="xMidYMid meet"
             >
                 <defs>
@@ -264,7 +267,7 @@ function PhysicalNetwork({
                 {network?.anchor_nodes?.map(anchor => (
                     <circle
                         key={`range-${anchor.id}`}
-                        cx={anchor.x}
+                        cx={displayX(anchor.x)}
                         cy={anchor.y}
                         r={network.communication_range}
                         fill="rgba(59,130,246,0.08)"
@@ -277,7 +280,7 @@ function PhysicalNetwork({
                     if (trajectory.points.length < 2) return null;
 
                     const points = trajectory.points
-                        .map(position => `${position.x},${position.y}`)
+                        .map(position => `${displayX(position.x)},${position.y}`)
                         .join(" ");
 
                     return (
@@ -302,18 +305,18 @@ function PhysicalNetwork({
                     return (
                         <g key={link.key} opacity="0.9">
                             <line
-                                x1={link.source.x}
+                                x1={displayX(link.source.x)}
                                 y1={link.source.y}
-                                x2={link.flame.x}
+                                x2={displayX(link.flame.x)}
                                 y2={link.flame.y}
                                 stroke="#38bdf8"
                                 strokeWidth="0.28"
                                 strokeDasharray="0.8 0.45"
                             />
                             <line
-                                x1={link.flame.x}
+                                x1={displayX(link.flame.x)}
                                 y1={link.flame.y}
-                                x2={link.updated.x}
+                                x2={displayX(link.updated.x)}
                                 y2={link.updated.y}
                                 stroke="#fb923c"
                                 strokeWidth="0.38"
@@ -330,7 +333,7 @@ function PhysicalNetwork({
                     return (
                         <g
                             key={`focused-moth-${link.key}`}
-                            transform={`translate(${link.updated.x} ${link.updated.y})`}
+                            transform={`translate(${displayX(link.updated.x)} ${link.updated.y})`}
                             style={{
                                 transition: "transform 650ms cubic-bezier(0.22, 1, 0.36, 1)",
                                 pointerEvents: "none"
@@ -398,18 +401,18 @@ function PhysicalNetwork({
                     return (
                         <g key={segment.key} opacity={segment.flameIndex === 0 ? "0.9" : "0.22"}>
                             <line
-                                x1={segment.from.x}
+                                x1={displayX(segment.from.x)}
                                 y1={segment.from.y}
-                                x2={segment.flame?.x ?? segment.to.x}
+                                x2={displayX(segment.flame?.x ?? segment.to.x)}
                                 y2={segment.flame?.y ?? segment.to.y}
                                 stroke="#38bdf8"
                                 strokeWidth={segment.flameIndex === 0 ? "0.42" : "0.18"}
                                 strokeDasharray="0.8 0.55"
                             />
                             <line
-                                x1={segment.flame?.x ?? segment.from.x}
+                                x1={displayX(segment.flame?.x ?? segment.from.x)}
                                 y1={segment.flame?.y ?? segment.from.y}
-                                x2={segment.to.x}
+                                x2={displayX(segment.to.x)}
                                 y2={segment.to.y}
                                 stroke="#f59e0b"
                                 strokeWidth={segment.flameIndex === 0 ? "0.5" : "0.2"}
@@ -427,7 +430,7 @@ function PhysicalNetwork({
                     return (
                         <circle
                             key={candidate.key}
-                            cx={candidate.position.x}
+                            cx={displayX(candidate.position.x)}
                             cy={candidate.position.y}
                             r={candidate.flameIndex === 0 ? "1.02" : "0.62"}
                             fill={candidate.flameIndex === 0 ? "#fbbf24" : "#f59e0b"}
@@ -456,10 +459,10 @@ function PhysicalNetwork({
                         <polygon
                             key={`flame-${flameIndex}-sensor-${focusedSensor.id}`}
                             points={[
-                                `${position.x},${position.y - markerSize}`,
-                                `${position.x + markerSize},${position.y}`,
-                                `${position.x},${position.y + markerSize}`,
-                                `${position.x - markerSize},${position.y}`
+                                `${displayX(position.x)},${position.y - markerSize}`,
+                                `${displayX(position.x + markerSize)},${position.y}`,
+                                `${displayX(position.x)},${position.y + markerSize}`,
+                                `${displayX(position.x - markerSize)},${position.y}`
                             ].join(" ")}
                             fill="#c026d3"
                             stroke="#ffffff"
@@ -480,7 +483,7 @@ function PhysicalNetwork({
                         return (
                             <circle
                                 key={candidate.key}
-                                cx={candidate.position.x}
+                                cx={displayX(candidate.position.x)}
                                 cy={candidate.position.y}
                                 r="0.72"
                                 fill="#94a3b8"
@@ -497,7 +500,7 @@ function PhysicalNetwork({
                     return (
                         <circle
                             key={candidate.key}
-                            cx={candidate.position.x}
+                            cx={displayX(candidate.position.x)}
                             cy={candidate.position.y}
                             r="0.95"
                             fill="#06b6d4"
@@ -520,7 +523,7 @@ function PhysicalNetwork({
                         return (
                             <circle
                                 key={candidate.key}
-                                cx={candidate.position.x}
+                                cx={displayX(candidate.position.x)}
                                 cy={candidate.position.y}
                                 r="0.72"
                                 fill="#94a3b8"
@@ -536,7 +539,7 @@ function PhysicalNetwork({
                     return (
                         <circle
                             key={candidate.key}
-                            cx={candidate.position.x}
+                            cx={displayX(candidate.position.x)}
                             cy={candidate.position.y}
                             r="0.95"
                             fill={currentSnapshot?.phase === "ga_exploitation" ? "#f59e0b" : "#06b6d4"}
@@ -554,7 +557,7 @@ function PhysicalNetwork({
                 {network?.sensor_nodes?.map(sensor => (
                     <circle
                         key={`sensor-${sensor.id}`}
-                        cx={sensor.x}
+                        cx={displayX(sensor.x)}
                         cy={sensor.y}
                         r="1.8"
                         fill="#9ca3af"
@@ -579,7 +582,7 @@ function PhysicalNetwork({
                     return (
                         <circle
                             key={`estimated-${sensor.id}`}
-                            cx={estimated.x}
+                            cx={displayX(estimated.x)}
                             cy={estimated.y}
                             r="1.8"
                             fill="#16a34a"
@@ -593,7 +596,7 @@ function PhysicalNetwork({
                 {network?.anchor_nodes?.map(anchor => (
                     <circle
                         key={`anchor-${anchor.id}`}
-                        cx={anchor.x}
+                        cx={displayX(anchor.x)}
                         cy={anchor.y}
                         r="2"
                         fill="#2563eb"

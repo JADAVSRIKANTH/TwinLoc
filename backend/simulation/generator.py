@@ -43,7 +43,36 @@ def generate_random_network(request):
                 sensor_measurements[anchor["id"]] = round(distance, 2)
 
         measured_distances[sensor["id"]] = sensor_measurements
+    # -------------------------------------------------
+    # SENSOR-TO-SENSOR MEASUREMENTS (NEW)
+    # -------------------------------------------------
 
+    measured_sensor_distances = {
+        sensor["id"]: {}
+        for sensor in sensor_nodes
+    }
+
+    for i in range(len(sensor_nodes)):
+        sensor_a = sensor_nodes[i]
+
+        for j in range(i + 1, len(sensor_nodes)):
+            sensor_b = sensor_nodes[j]
+
+            distance = math.hypot(
+                sensor_a["x"] - sensor_b["x"],
+                sensor_a["y"] - sensor_b["y"]
+            )
+
+            if distance <= request.communication_range:
+                rounded_distance = round(distance, 2)
+
+                measured_sensor_distances[sensor_a["id"]][
+                    sensor_b["id"]
+                ] = rounded_distance
+
+                measured_sensor_distances[sensor_b["id"]][
+                    sensor_a["id"]
+                ] = rounded_distance
     return {
         "network_width": request.network_width,
         "network_height": request.network_height,
@@ -54,10 +83,15 @@ def generate_random_network(request):
 
         # NEW
         "measured_distances": measured_distances,
+        "measured_sensor_distances": measured_sensor_distances,
 
         "statistics": {
             "sensor_nodes": request.sensor_nodes,
             "anchor_nodes": request.anchor_nodes,
-            "total_nodes": request.sensor_nodes + request.anchor_nodes
+            "total_nodes": request.sensor_nodes + request.anchor_nodes,
+            "sensor_sensor_links": sum(
+                len(neighbors)
+                for neighbors in measured_sensor_distances.values()
+            ) // 2,
         }
     }

@@ -54,6 +54,125 @@ class HybridMFOGA(BaseLocalizationAlgorithm):
                 )
 
     # =================================================
+    # ANCHOR-INFORMED INITIALIZATION
+    # =================================================
+
+    def initialize_population(self):
+        """Initialize candidates from anchor measurements while preserving diversity."""
+        anchor_lookup = {anchor["id"]: anchor for anchor in self.anchor_nodes}
+        neighbors = self.problem.get_neighbors()
+        informed_positions = {}
+
+        for sensor in self.sensor_nodes:
+            sensor_id = sensor["id"]
+            usable = [
+                item for item in neighbors.get(sensor_id, [])
+                if item["anchor_id"] in anchor_lookup
+            ]
+            if len(usable) < 3:
+                continue
+
+            anchors = [anchor_lookup[item["anchor_id"]] for item in usable]
+            distances = [float(item["distance"]) for item in usable]
+            anchor_xy = np.asarray([[a["x"], a["y"]] for a in anchors], dtype=float)
+
+            if np.linalg.matrix_rank(anchor_xy - anchor_xy[0]) < 2:
+                continue
+
+            def residuals(xy):
+                x, y = xy
+                return np.asarray([
+                    math.hypot(x - a["x"], y - a["y"]) - measured
+                    for a, measured in zip(anchors, distances)
+                ], dtype=float)
+
+            starts = [
+                np.asarray([self.network_width / 2.0, self.network_height / 2.0]),
+                np.mean(anchor_xy, axis=0),
+            ]
+            solutions = []
+
+            for start in starts:
+                start = np.clip(
+                    start,
+                    [0.0, 0.0],
+                    [float(self.network_width), float(self.network_height)],
+                )
+                try:
+                    solved = least_squares(
+                        residuals,
+                        start,
+                        bounds=(
+                            [0.0, 0.0],
+                            [float(self.network_width), float(self.network_height)],
+                        ),
+                        method="trf",
+                        max_nfev=100,
+                    )
+                    if np.all(np.isfinite(solved.x)):
+                        solutions.append(solved)
+                except (ValueError, ArithmeticError, FloatingPointError):
+                    continue
+
+            if solutions:
+                best = min(
+                    solutions,
+                    key=lambda result: float(np.sum(np.square(result.fun))),
+                )
+                informed_positions[sensor_id] = {
+                    "x": float(best.x[0]),
+                    "y": float(best.x[1]),
+                }
+
+        population = []
+        first = {}
+        for sensor in self.sensor_nodes:
+            sensor_id = sensor["id"]
+            first[sensor_id] = (
+                copy.deepcopy(informed_positions[sensor_id])
+                if sensor_id in informed_positions
+                else {
+                    "x": random.uniform(0, self.network_width),
+                    "y": random.uniform(0, self.network_height),
+                }
+            )
+        population.append(first)
+
+        random_candidate_count = max(1, int(round(self.population_size * 0.2)))
+        random_start_index = self.population_size - random_candidate_count
+
+        for candidate_index in range(1, self.population_size):
+            fully_random = candidate_index >= random_start_index
+            individual = {}
+
+            for sensor in self.sensor_nodes:
+                sensor_id = sensor["id"]
+
+                if sensor_id in informed_positions and not fully_random:
+                    center = informed_positions[sensor_id]
+                    x = random.gauss(
+                        center["x"], max(1.0, self.network_width * 0.10)
+                    )
+                    y = random.gauss(
+                        center["y"], max(1.0, self.network_height * 0.10)
+                    )
+                else:
+                    x = random.uniform(0, self.network_width)
+                    y = random.uniform(0, self.network_height)
+
+                individual[sensor_id] = {
+                    "x": min(max(x, 0.0), float(self.network_width)),
+                    "y": min(max(y, 0.0), float(self.network_height)),
+                }
+
+            population.append(individual)
+
+        population = Population.boundary_check(
+            population, self.network_width, self.network_height
+        )
+        return population, len(informed_positions)
+
+    # =================================================
     # MFO METHODS
     # =================================================
 
@@ -491,12 +610,7 @@ class HybridMFOGA(BaseLocalizationAlgorithm):
         # Initialize population
         # ---------------------------------------------
 
-        population = Population.initialize(
-            sensor_nodes=self.sensor_nodes,
-            population_size=self.population_size,
-            network_width=self.network_width,
-            network_height=self.network_height,
-        )
+        population, anchor_informed_nodes = self.initialize_population()
 
         best_solution = None
         convergence_curve = []
@@ -562,6 +676,9 @@ class HybridMFOGA(BaseLocalizationAlgorithm):
                         details={
                             "evaluated_individuals": len(
                                 evaluated_population
+                            ),
+                            "anchor_informed_initialization_nodes": (
+                                anchor_informed_nodes
                             ),
                             "best_iteration_fitness": (
                                 evaluated_population[0]["fitness"]
@@ -863,6 +980,8 @@ class HybridMFOGA(BaseLocalizationAlgorithm):
             ),
 
             "population_size": self.population_size,
+
+            "anchor_informed_initialization_nodes": anchor_informed_nodes,
 
             "iterations": self.max_iterations,
 

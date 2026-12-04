@@ -10,10 +10,12 @@ import Sidebar from "../../components/Sidebar/Sidebar";
 import Navbar from "../../components/Navbar/Navbar";
 
 import { useNetwork } from "../../context/NetworkContext";
+import { downloadReport } from "../../services/api";
 import {
     ResponsiveContainer,
     BarChart,
     Bar,
+    Cell,
     XAxis,
     YAxis,
     CartesianGrid,
@@ -107,6 +109,46 @@ const Reports = () => {
 
     };
 
+    // Keep each algorithm's color consistent across all report charts.
+    const getAlgorithmColor = (algorithm) => {
+        const normalizedAlgorithm = String(algorithm || "")
+            .toLowerCase()
+            .replace(/[^a-z0-9]/g, "");
+
+        const colors = {
+            mfo: "#3B82F6",
+            ga: "#8B5CF6",
+            hybridmfoga: "#10B981",
+        };
+
+        return colors[normalizedAlgorithm] || "#64748B";
+    };
+
+    // High-contrast tooltip styling shared by all three charts.
+    const tooltipStyle = {
+        contentStyle: {
+            backgroundColor: "#0F172A",
+            border: "1px solid #334155",
+            borderRadius: "10px",
+            color: "#F8FAFC",
+            boxShadow: "0 8px 24px rgba(15, 23, 42, 0.28)",
+            padding: "10px 14px",
+        },
+        labelStyle: {
+            color: "#FFFFFF",
+            fontWeight: 700,
+            marginBottom: "6px",
+        },
+        itemStyle: {
+            color: "#E2E8F0",
+            fontWeight: 500,
+        },
+        wrapperStyle: {
+            zIndex: 20,
+            outline: "none",
+        },
+    };
+
     /* ============================================================
        Best Performing Algorithm
     ============================================================ */
@@ -125,17 +167,31 @@ const Reports = () => {
        (Implementation will be added later)
     ============================================================ */
 
-    const handleGeneratePDF = () => {
+    const handleGeneratePDF = async () => {
+    try {
+        await downloadReport("pdf", {
+            network,
+            simulationResult,
+            comparisonResults,
+        });
+    } catch (error) {
+        console.error("PDF generation failed:", error);
+        alert("Unable to generate PDF report. Please try again.");
+    }
+};
 
-        console.log("Generate PDF");
-
-    };
-
-    const handleExportCSV = () => {
-
-        console.log("Export CSV");
-
-    };
+const handleExportCSV = async () => {
+    try {
+        await downloadReport("csv", {
+            network,
+            simulationResult,
+            comparisonResults,
+        });
+    } catch (error) {
+        console.error("CSV export failed:", error);
+        alert("Unable to export CSV report. Please try again.");
+    }
+};
 
     const handlePrintReport = () => {
 
@@ -579,12 +635,20 @@ const Reports = () => {
                                                 labelFormatter={
                                                     getAlgorithmName
                                                 }
+                                                {...tooltipStyle}
                                             />
 
                                             <Bar
                                                 dataKey="rmse"
                                                 name="RMSE"
-                                            />
+                                            >
+                                                {comparisonResults.map((item, index) => (
+                                                    <Cell
+                                                        key={`rmse-${item.algorithm}-${index}`}
+                                                        fill={getAlgorithmColor(item.algorithm)}
+                                                    />
+                                                ))}
+                                            </Bar>
 
                                         </BarChart>
 
@@ -623,12 +687,20 @@ const Reports = () => {
                                                 labelFormatter={
                                                     getAlgorithmName
                                                 }
+                                                {...tooltipStyle}
                                             />
 
                                             <Bar
                                                 dataKey="success_rate"
                                                 name="Success Rate (%)"
-                                            />
+                                            >
+                                                {comparisonResults.map((item, index) => (
+                                                    <Cell
+                                                        key={`success_rate-${item.algorithm}-${index}`}
+                                                        fill={getAlgorithmColor(item.algorithm)}
+                                                    />
+                                                ))}
+                                            </Bar>
 
                                         </BarChart>
 
@@ -667,12 +739,20 @@ const Reports = () => {
                                                 labelFormatter={
                                                     getAlgorithmName
                                                 }
+                                                {...tooltipStyle}
                                             />
 
                                             <Bar
                                                 dataKey="execution_time"
                                                 name="Execution Time (sec)"
-                                            />
+                                            >
+                                                {comparisonResults.map((item, index) => (
+                                                    <Cell
+                                                        key={`execution_time-${item.algorithm}-${index}`}
+                                                        fill={getAlgorithmColor(item.algorithm)}
+                                                    />
+                                                ))}
+                                            </Bar>
 
                                         </BarChart>
 

@@ -1,3 +1,4 @@
+/* TwinLoc Sidebar */
 
 .sidebar {
     width: 250px;
@@ -12,32 +13,31 @@
     overflow-y: auto;
 }
 
-
 .logo {
-  text-align: center;
-  color: #38bdf8;
-  margin-bottom: 40px;
+    text-align: center;
+    color: #38bdf8;
+    margin-bottom: 40px;
 }
 
 .sidebar ul {
-  list-style: none;
-  padding: 0;
+    list-style: none;
+    padding: 0;
+    margin: 0;
 }
 
 .sidebar li {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 14px;
-  margin-bottom: 10px;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: 0.3s;
+    display: block;
+    padding: 14px;
+    margin-bottom: 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background-color 0.3s ease;
 }
 
 .sidebar li:hover {
-  background: #1e293b;
+    background: #1e293b;
 }
+
 .sidebar a {
     color: white;
     text-decoration: none;
@@ -45,6 +45,12 @@
     align-items: center;
     gap: 12px;
     width: 100%;
+    white-space: nowrap;
+    min-width: 0;
+}
+
+.sidebar a svg {
+    flex-shrink: 0;
 }
 
 .sidebar a:hover {

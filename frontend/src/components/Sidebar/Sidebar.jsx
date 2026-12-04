@@ -4,6 +4,7 @@ import {
   FaPlayCircle,
   FaChartBar,
   FaFileAlt,
+  FaBrain,
   FaCog,
 } from "react-icons/fa";
 
@@ -48,15 +49,10 @@ function Sidebar() {
   </li>
   <li>
     <Link to="/algorithm-visualizer">
-        <i className="fas fa-project-diagram"></i>
+        <FaBrain />
         <span>Algorithm Visualizer</span>
     </Link>
 </li>
-  <li>
-    <Link to="/settings">
-      <FaCog /> Settings
-    </Link>
-  </li>
 </ul>
     </aside>
   );

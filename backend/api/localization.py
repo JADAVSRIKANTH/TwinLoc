@@ -1,4 +1,3 @@
-
 from fastapi import APIRouter
 import time
 
@@ -27,7 +26,6 @@ def execute_algorithm(
     Execute an algorithm without storing iteration snapshots.
     Preserves the existing localization API behavior.
     """
-
     if network is None:
         network = generate_random_network(request)
 
@@ -54,9 +52,7 @@ def execute_algorithm(
     )
 
     start_time = time.perf_counter()
-
     result = algorithm.run()
-
     execution_time = time.perf_counter() - start_time
 
     estimated_positions = result["best_position"]
@@ -65,6 +61,8 @@ def execute_algorithm(
         true_positions=true_positions,
         estimated_positions=estimated_positions,
         communication_range=request.communication_range,
+        measured_distances=network["measured_distances"],
+        anchor_nodes=anchor_nodes,
     )
 
     result["execution_time"] = round(execution_time, 4)
@@ -87,14 +85,11 @@ def execute_algorithm_with_trace(
     """
     Execute an algorithm and capture its actual iteration snapshots.
     """
-
-    # Generate network
     network = generate_random_network(request)
 
     sensor_nodes = network["sensor_nodes"]
     anchor_nodes = network["anchor_nodes"]
 
-    # Actual sensor positions for evaluation
     true_positions = {
         node["id"]: {
             "x": node["x"],
@@ -103,7 +98,6 @@ def execute_algorithm_with_trace(
         for node in sensor_nodes
     }
 
-    # Create algorithm
     algorithm = AlgorithmFactory.create_algorithm(
         algorithm_name=algorithm_name,
         sensor_nodes=sensor_nodes,
@@ -115,23 +109,20 @@ def execute_algorithm_with_trace(
         measured_distances=network["measured_distances"],
     )
 
-    # Execute algorithm and record trace
     start_time = time.perf_counter()
-
     traced_result = algorithm.run_with_trace()
-
     execution_time = time.perf_counter() - start_time
 
     result = traced_result["result"]
     trace = traced_result["trace"]
-
-    # Calculate final localization analytics
     estimated_positions = result["best_position"]
 
     analytics = evaluate_localization(
         true_positions=true_positions,
         estimated_positions=estimated_positions,
         communication_range=request.communication_range,
+        measured_distances=network["measured_distances"],
+        anchor_nodes=anchor_nodes,
     )
 
     result["execution_time"] = round(execution_time, 4)
@@ -155,7 +146,6 @@ def execute_algorithm_with_trace(
 
 @router.post("/run")
 def run_localization(request: NetworkRequest):
-
     return execute_algorithm(
         request,
         request.algorithm,
@@ -168,7 +158,6 @@ def run_localization(request: NetworkRequest):
 
 @router.post("/compare")
 def compare_algorithms(request: NetworkRequest):
-
     # Generate one common network
     network = generate_random_network(request)
 
@@ -181,7 +170,6 @@ def compare_algorithms(request: NetworkRequest):
     results = []
 
     for display_name, algorithm_name in algorithms:
-
         result = execute_algorithm(
             request=request,
             algorithm_name=algorithm_name,
@@ -203,6 +191,12 @@ def compare_algorithms(request: NetworkRequest):
             "success_rate": (
                 result["analytics"]["localization_success_rate"]
             ),
+            "anchor_supported_coverage_rate": (
+                result["analytics"]["anchor_supported_coverage_rate"]
+            ),
+            "anchor_supported_nodes": (
+                result["analytics"]["anchor_supported_nodes"]
+            ),
             "localized_nodes": (
                 result["analytics"]["localized_nodes"]
             ),
@@ -223,7 +217,6 @@ def compare_algorithms(request: NetworkRequest):
 
 @router.post("/trace")
 def run_localization_trace(request: NetworkRequest):
-
     return execute_algorithm_with_trace(
         request=request,
         algorithm_name=request.algorithm,

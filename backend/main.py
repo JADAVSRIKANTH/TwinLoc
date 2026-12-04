@@ -1,9 +1,11 @@
-from api.generator import router as generator_router
 from fastapi import FastAPI
-from api.localization import router as localization_router
 from fastapi.middleware.cors import CORSMiddleware
 
+from api.generator import router as generator_router
+from api.localization import router as localization_router
+from api.reports import router as reports_router
 from api.health import router as health_router
+
 
 app = FastAPI(
     title="TwinLoc API",
@@ -11,7 +13,7 @@ app = FastAPI(
     version="1.0.0"
 )
 
-# CORS
+# CORS configuration
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -22,7 +24,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
 # Register API routers
 app.include_router(health_router)
 app.include_router(generator_router)
 app.include_router(localization_router)
+app.include_router(reports_router) 

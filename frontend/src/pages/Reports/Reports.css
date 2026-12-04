@@ -1,3 +1,4 @@
+
 /* ============================================================
    Reports.css
    TwinLoc - Reports Module
@@ -9,27 +10,46 @@
 
 .reports-page {
     display: flex;
+    width: 100%;
     min-height: 100vh;
+    min-width: 0;
     background: #f5f7fb;
+    box-sizing: border-box;
 }
 
+
 .reports-content {
-    flex: 1;
+    flex: 0 0 calc(100% - 250px);
+    width: calc(100% - 250px);
+    max-width: calc(100% - 250px);
+    min-width: 0;
+    margin-left: 250px;
+
     display: flex;
     flex-direction: column;
+
     overflow-y: auto;
+    overflow-x: hidden;
+
+    box-sizing: border-box;
 }
+
 
 /* ===========================
    Report Paper
 =========================== */
 
 .report-paper {
-    background: #ffffff;
+    flex: 1;
+    width: auto;
+    max-width: 100%;
+    min-width: 0;
     margin: 25px;
     padding: 35px;
+    background: #ffffff;
     border-radius: 12px;
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.08);
+    box-sizing: border-box;
 }
 
 /* ===========================
@@ -63,7 +83,10 @@
 =========================== */
 
 .report-section {
+    width: 100%;
+    min-width: 0;
     margin-top: 35px;
+    box-sizing: border-box;
 }
 
 .report-section h2 {
@@ -71,6 +94,7 @@
     margin-bottom: 18px;
     border-left: 5px solid #2563eb;
     padding-left: 12px;
+    font-size: 22px;
 }
 
 /* ===========================
@@ -78,16 +102,24 @@
 =========================== */
 
 .report-table {
+    width: 100%;
+    min-width: 0;
     border: 1px solid #e5e7eb;
     border-radius: 10px;
     overflow: hidden;
+    box-sizing: border-box;
 }
 
 .report-row {
-    display: flex;
-    justify-content: space-between;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(140px, 0.8fr);
+    align-items: center;
+    column-gap: 20px;
+    width: 100%;
+    min-width: 0;
     padding: 14px 20px;
     border-bottom: 1px solid #e5e7eb;
+    box-sizing: border-box;
 }
 
 .report-row:last-child {
@@ -98,13 +130,20 @@
     background: #f9fafb;
 }
 
+.report-row span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
 .report-row span:first-child {
     font-weight: 600;
     color: #374151;
+    text-align: left;
 }
 
 .report-row span:last-child {
     color: #111827;
+    text-align: right;
 }
 
 /* ===========================
@@ -117,6 +156,7 @@
     border-radius: 10px;
     padding: 20px;
     line-height: 1.8;
+    overflow-wrap: anywhere;
 }
 
 /* ===========================
@@ -129,6 +169,7 @@
     border-radius: 10px;
     padding: 20px;
     line-height: 1.8;
+    overflow-wrap: anywhere;
 }
 
 /* ===========================
@@ -153,6 +194,7 @@
     border-left: 5px solid #2563eb;
     border-radius: 10px;
     padding: 20px;
+    min-width: 0;
 }
 
 .recommendation-card h3 {
@@ -177,19 +219,22 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
     gap: 18px;
+    min-width: 0;
 }
 
 .recommendation-item {
-    background: white;
+    min-width: 0;
+    background: #ffffff;
     border: 1px solid #e5e7eb;
     border-radius: 10px;
     padding: 15px;
     transition: 0.25s;
+    box-sizing: border-box;
 }
 
 .recommendation-item:hover {
     transform: translateY(-3px);
-    box-shadow: 0 6px 15px rgba(0,0,0,0.08);
+    box-shadow: 0 6px 15px rgba(0, 0, 0, 0.08);
 }
 
 .recommendation-item span {
@@ -202,6 +247,7 @@
 .recommendation-item strong {
     font-size: 20px;
     color: #111827;
+    overflow-wrap: anywhere;
 }
 
 /* ===========================
@@ -209,12 +255,16 @@
 =========================== */
 
 .chart-card {
-    background: white;
+    width: 100%;
+    min-width: 0;
+    background: #ffffff;
     border: 1px solid #e5e7eb;
     border-radius: 10px;
     padding: 20px;
     margin-top: 20px;
-    box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+    box-sizing: border-box;
+    overflow: hidden;
 }
 
 .chart-card h3 {
@@ -229,20 +279,23 @@
 
 .comparison-table {
     width: 100%;
+    min-width: 650px;
     border-collapse: collapse;
     margin-top: 15px;
 }
 
 .comparison-table th {
     background: #2563eb;
-    color: white;
+    color: #ffffff;
     padding: 14px;
+    white-space: nowrap;
 }
 
 .comparison-table td {
     padding: 14px;
     text-align: center;
     border: 1px solid #e5e7eb;
+    overflow-wrap: anywhere;
 }
 
 .comparison-table tbody tr:nth-child(even) {
@@ -253,6 +306,11 @@
     background: #eff6ff;
 }
 
+/* Allow horizontal scrolling for wide tables */
+.report-section:has(.comparison-table) {
+    overflow-x: auto;
+}
+
 /* ===========================
    Buttons
 =========================== */
@@ -260,6 +318,7 @@
 .report-buttons {
     display: flex;
     justify-content: center;
+    align-items: center;
     gap: 15px;
     flex-wrap: wrap;
     margin-top: 40px;
@@ -267,7 +326,7 @@
 
 .report-buttons button {
     border: none;
-    color: white;
+    color: #ffffff;
     padding: 12px 22px;
     border-radius: 8px;
     cursor: pointer;
@@ -316,10 +375,28 @@
 }
 
 /* ===========================
-   Responsive
+   Tablet Responsive
+=========================== */
+
+@media (max-width: 1024px) {
+    .report-paper {
+        margin: 18px;
+        padding: 25px;
+    }
+
+    .report-header h1 {
+        font-size: 30px;
+    }
+}
+
+/* ===========================
+   Mobile Responsive
 =========================== */
 
 @media (max-width: 768px) {
+    .reports-page {
+        min-width: 0;
+    }
 
     .report-paper {
         margin: 12px;
@@ -330,9 +407,22 @@
         font-size: 26px;
     }
 
+    .report-header p {
+        font-size: 15px;
+    }
+
+    .report-section h2 {
+        font-size: 19px;
+    }
+
     .report-row {
-        flex-direction: column;
-        gap: 5px;
+        grid-template-columns: minmax(0, 1fr);
+        row-gap: 5px;
+        padding: 12px 15px;
+    }
+
+    .report-row span:last-child {
+        text-align: left;
     }
 
     .recommendation-grid {
@@ -340,9 +430,7 @@
     }
 
     .comparison-table {
-        display: block;
-        overflow-x: auto;
-        white-space: nowrap;
+        min-width: 650px;
     }
 
     .report-buttons {
@@ -355,16 +443,47 @@
 }
 
 /* ===========================
+   Small Mobile
+=========================== */
+
+@media (max-width: 480px) {
+    .report-paper {
+        margin: 8px;
+        padding: 14px;
+    }
+
+    .report-header h1 {
+        font-size: 23px;
+    }
+
+    .chart-card {
+        padding: 12px;
+    }
+
+    .recommendation-item strong {
+        font-size: 18px;
+    }
+}
+
+/* ===========================
    Print Styles
 =========================== */
 
 @media print {
-
     .reports-page {
-        background: white;
+        display: block;
+        width: 100%;
+        background: #ffffff;
+    }
+
+    .reports-content {
+        display: block;
+        overflow: visible;
     }
 
     .report-paper {
+        width: 100%;
+        max-width: none;
         margin: 0;
         padding: 0;
         box-shadow: none;
@@ -373,10 +492,32 @@
     .report-buttons,
     .sidebar,
     nav {
-        display: none;
+        display: none !important;
     }
 
     .report-section {
-        page-break-inside: avoid;
+        break-inside: avoid;
     }
+
+    .chart-card,
+    .recommendation-card,
+    .summary-box {
+        break-inside: avoid;
+    }
+
+    .comparison-table {
+        min-width: 0;
+    }
+}
+.recommendation-list {
+    width: fit-content;
+    max-width: 100%;
+    margin: 14px auto 0;
+    padding-left: 24px;
+    text-align: left;
+}
+
+.recommendation-list li {
+    margin-bottom: 10px;
+    line-height: 1.6;
 }

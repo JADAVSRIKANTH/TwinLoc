@@ -297,6 +297,18 @@ class MFO(BaseLocalizationAlgorithm):
                 evaluated_population
             )
 
+            # Preserve improvements discovered by the spiral update.
+            # This check must happen before elitism and before the next
+            # iteration; otherwise an improvement found in the final
+            # iteration could be lost when the algorithm returns.
+            if evaluated_population[0]["fitness"] < best_flame["fitness"]:
+                best_flame = copy.deepcopy(evaluated_population[0])
+
+            # Record the global best-so-far fitness for this completed
+            # iteration, including improvements from the spiral update.
+            # The curve therefore remains non-increasing.
+            convergence_curve[-1] = best_flame["fitness"]
+
             # Elitism
             elitism_applied = False
 

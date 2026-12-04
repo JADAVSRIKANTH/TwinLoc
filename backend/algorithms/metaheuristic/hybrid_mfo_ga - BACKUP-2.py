@@ -27,11 +27,11 @@ class HybridMFOGA(BaseLocalizationAlgorithm):
         communication_range,
         network_width,
         network_height,
+        measured_distances=None,
         max_iterations=100,
         population_size=30,
         crossover_rate=0.8,
         mutation_rate=0.1,
-        measured_distances=None,
     ):
         super().__init__(
             sensor_nodes,
@@ -47,11 +47,11 @@ class HybridMFOGA(BaseLocalizationAlgorithm):
         self.mutation_rate = mutation_rate
 
         self.problem = LocalizationProblem(
-            sensor_nodes,
-            anchor_nodes,
-            communication_range,
-            measured_distances,
-        )
+                sensor_nodes,
+                anchor_nodes,
+                communication_range,
+                measured_distances,
+                )
 
     # =================================================
     # MFO METHODS

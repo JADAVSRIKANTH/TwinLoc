@@ -291,6 +291,9 @@ function AlgorithmVisualizer() {
     const networkHeight =
         simulationNetwork?.network_height || 100;
 
+    // Presentation-only horizontal expansion for the population plot.
+    const displayPopulationX = value => Number(value) * 1.8;
+
     const trajectoryPoints = selectedSensorTrajectory
         .map(point => `${point.x},${point.y}`)
         .join(" ");
@@ -1054,9 +1057,9 @@ console.log(
 
                         <svg
                             width="100%"
-                            height="420"
+                            height="580"
                             viewBox={`0 0 ${
-                                simulationNetwork?.network_width || 100
+                                (simulationNetwork?.network_width || 100) * 1.8
                             } ${
                                 simulationNetwork?.network_height || 100
                             }`}
@@ -1089,7 +1092,7 @@ console.log(
 
                                             <circle
                                                 key={`candidate-${individualIndex}-${sensorId}`}
-                                                cx={position.x}
+                                                cx={displayPopulationX(position.x)}
                                                 cy={position.y}
                                                 r="0.65"
                                                 fill="#f59e0b"
@@ -1109,7 +1112,7 @@ console.log(
 
                                 <circle
                                     key={`population-anchor-${anchor.id}`}
-                                    cx={anchor.x}
+                                    cx={displayPopulationX(anchor.x)}
                                     cy={anchor.y}
                                     r="1.8"
                                     fill="#2563eb"
@@ -1128,7 +1131,7 @@ console.log(
 
                                     <circle
                                         key={`population-best-${sensor.id}`}
-                                        cx={sensor.x}
+                                        cx={displayPopulationX(sensor.x)}
                                         cy={sensor.y}
                                         r="1.4"
                                         fill="#16a34a"
